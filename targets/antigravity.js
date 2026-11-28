@@ -13,7 +13,8 @@ const {
 
 const PLUGIN_NAME = 'agy-tokless';
 const ROOT_FILES = ['plugin.json', 'hooks.json', 'package.json', 'index.js', 'README.md', 'LICENSE'];
-const LINK_DIRS = ['rules', 'skills', 'agents', 'scripts', 'tools', 'lib'];
+// 陷阱: 不挂载 agents/，避免触发 Antigravity CLI >= 1.5.17 自定义 Agent 4 倍扣额计费 (#1890)
+const LINK_DIRS = ['rules', 'skills', 'scripts', 'tools', 'lib'];
 
 function installHooksJson(srcFile, destFile) {
   try {
@@ -62,6 +63,17 @@ function install(options = {}) {
   const targetDir = path.join(pluginsBaseDir, PLUGIN_NAME);
   fs.mkdirSync(pluginsBaseDir, { recursive: true });
 
+  const staleAgentsPath = path.join(targetDir, 'agents');
+  let cleanedStaleAgents = fs.existsSync(staleAgentsPath);
+  if (!cleanedStaleAgents) {
+    try {
+      fs.lstatSync(staleAgentsPath);
+      cleanedStaleAgents = true;
+    } catch (err) {
+      if (err.code !== 'ENOENT' && err.code !== 'ENOTDIR') throw err;
+    }
+  }
+
   removePathSafe(targetDir);
   // 陷阱: Antigravity Go 插件扫描器 os.ReadDir 会跳过根目录软链/Junction，根级必须用真实目录
   fs.mkdirSync(targetDir, { recursive: true });
@@ -108,6 +120,15 @@ function install(options = {}) {
         .map(([k, v]) => `${k}[${v}]`)
         .join(', ')}`
     );
+    if (cleanedStaleAgents) {
+      console.log(
+        '   自定义角色 : 已自动清理旧版内置 agents/ 目录（避开 Antigravity CLI >= 1.5.17 自定义 Agent 4 倍扣额坑，详见 #1890）；建议坚持使用默认 Agent + agy mcp disable <name> 关闲置 MCP'
+      );
+    } else {
+      console.log(
+        '   自定义角色 : 默认不挂载 agents/（防 Antigravity >= 1.5.17 自定义 Agent 4x 扣额）'
+      );
+    }
   }
 
   return {
@@ -116,6 +137,7 @@ function install(options = {}) {
     copiedFiles,
     withGuard,
     dirModes,
+    cleanedStaleAgents,
   };
 }
 

@@ -12,9 +12,9 @@
 
 - `tools/repo-skeleton/`、`lib/skeleton.js` & `lib/slice.js`：多语言类名/函数签名/类型定义/宏区间与 `[L起-L止]` 行号骨架提取器（兼容 `repo-skeleton`，支持总行数/总字数统计与 `--map` 全仓体量鸟瞰），以及 `tokless slice` 单文件与跨目录按符号切片引擎；内置 `lib/core/`（配置化文本块词法器、括号平衡倒推扫描，以及支持 `.gitignore` 分层过滤与显式指向忽略目录自动穿透放行的共用目录遍历器 `dir-walker.js`）和 `lib/langs/<lang>/` 按语言目录惰性解析器。
 - `scripts/read-guard-hook.js` & `lib/read-guard.js`：可选 `PreToolUse` 盲读导航钩子（默认关闭，`--with-guard` 启用；仅对 `>800` 行无行号/无字节偏移盲读返回骨架，传入显式行号一律放行）。
-- `targets/`：单文件宿主挂载适配器（`index.js` 注册表、`shared.js` 跨平台拷贝/路径工具、`antigravity.js`、`claude-code.js`、`codex.js`）。
-- `rules/AGENTS.md`、`skills/*`、`agents/*`：分发给终端用户的省流规则模板、POSIX/PowerShell 双端技能文档与 Antigravity `inheritMcp: false` 净身角色。
-- `tools/agy-audit/` & `lib/audit.js`：跨端通用的 `audit project` 常驻规则/MCP 底座账单透视，及 Antigravity 多数据源（`app`/`cli`/`ide`）`list` / `session` / `compare` 会话账单、模型切换缓存断层与压缩节点审计。
+- `targets/`：单文件宿主挂载适配器（`index.js` 注册表、`shared.js` 跨平台拷贝/路径工具、`antigravity.js`、`claude-code.js`、`codex.js`；其中 `antigravity.js` 默认不安装 `agents/` 且重装时自动清理老版本遗留的 `agents/`，以避开 Antigravity CLI `>= 1.5.17` 自定义 Agent 4x 扣额坑）。
+- `rules/AGENTS.md`、`skills/*`、`agents/*`：分发给终端用户的省流规则模板与 POSIX/PowerShell 双端技能文档；`agents/*` 为历史归档模板（已标注 Antigravity `>= 1.5.17` 4x 计费停用警示，默认不再向 Antigravity 挂载，改推默认 Agent + `agy mcp disable <name>`）。
+- `tools/agy-audit/` & `lib/audit.js`：跨端通用的 `audit project` 常驻规则/MCP 底座账单与 Antigravity 4x 自定义 Agent 雷区体检，及 Antigravity 多数据源（`app`/`cli`/`ide`）`list` / `session` / `compare` 会话账单、模型切换缓存断层与压缩节点审计。
 - `bin/tokless.js`、`install.js`、`index.js`：统一 CLI（`install` / `uninstall` / `skeleton` / `slice` / `audit`）与 CommonJS `exports`（`.`, `./skeleton`, `./read-guard`, `./audit`）。
 - `scripts/bump-version.js`：零依赖版本号同步脚本（`npm run bump -- <x.y.z>` 同步更新 `package.json` 与 `plugin.json`）。
 - `docs/` & `benchmarks/`：从主 `README` 抽离的原理说明、API 与扩展开发文档及实测基准报告（不打入 `npm` 安装包）。
