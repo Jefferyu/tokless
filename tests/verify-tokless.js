@@ -659,6 +659,9 @@ function testUnifiedCliAndCrossAgentTargets(tmpDir) {
   assert(fs.existsSync(path.join(agyPluginDir, 'plugin.json')));
   assert(!fs.existsSync(agyHooksPath), 'Default install must not generate hooks.json');
   assert(!fs.existsSync(path.join(agyPluginDir, 'agents')), 'Default Antigravity install must not mount agents/');
+  assert(defaultInstallOut.includes(`[tokless:antigravity] 已安装 v${EXPECTED_VERSION}`), 'Antigravity install log must print version');
+  assert(defaultInstallOut.includes(`[tokless:claude] 已安装 v${EXPECTED_VERSION}`), 'Claude install log must print version');
+  assert(defaultInstallOut.includes(`[tokless:codex] 已安装 v${EXPECTED_VERSION}`), 'Codex install log must print version');
   assert(defaultInstallOut.includes('默认不挂载 agents/'), 'Default install log must note agents/ is not mounted');
   assert(fs.existsSync(path.join(agyPluginDir, 'tools', 'repo-skeleton', 'lib', 'core', 'registry.js')));
   assert(fs.existsSync(path.join(agyPluginDir, 'tools', 'repo-skeleton', 'lib', 'langs', 'java', 'index.js')));

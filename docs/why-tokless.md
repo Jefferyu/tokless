@@ -32,7 +32,7 @@ $$\text{累计 Cache Read} \approx \text{平均上下文水位} \times \text{模
 
 ## 二、各工具安装位置与日常接入方式
 
-### 1. 已内置一键挂载的三大工具（`npx tokless install`）
+### 1. 已内置一键挂载的三大工具（`npx tokless@latest install`）
 
 - **Google Antigravity**（`--target agy`）：
   - **安装位置**：`~/.gemini/config/plugins/agy-tokless/`（挂载 `plugin.json`、`rules/AGENTS.md`、`skills/`；加 `--with-guard` 时额外生成 `hooks.json`）。为避开 Antigravity CLI `>= 1.5.17` 自定义 Agent 4 倍扣额（见 [antigravity-cli#1890](https://github.com/google-antigravity/antigravity-cli/issues/1890)），安装器默认不再挂载 `agents/`，且重装/升级时会自动清理老版本遗留的 `agents/` 目录。
@@ -46,6 +46,6 @@ $$\text{累计 Cache Read} \approx \text{平均上下文水位} \times \text{模
 
 ### 2. 其他 AI 编程工具（Cursor、Windsurf、Cline、Roo Code、Trae、OpenCode 等）
 
-1. 全局安装 CLI：`npm i -g tokless`（获得全局 `tokless skeleton` 与 `tokless audit project` 命令）；
+1. 全局安装/升级 CLI：`npm i -g tokless@latest`（获得全局 `tokless skeleton` 与 `tokless audit project` 命令）；
 2. 将 [`rules/AGENTS.md`](../rules/AGENTS.md) 中的省流读取规范复制到项目根目录 `AGENTS.md`（或 `.cursor/rules/`、`.windsurfrules`、`.clinerules` 等规则文件）即可立即生效。
-3. 如果你希望为常用编辑器补齐官方 `npx tokless install` 一键挂载，欢迎参考 [扩展开发与 API 指南](./contributing-and-api.md) 提交适配器 PR。
+3. 如果你希望为常用编辑器补齐官方 `npx tokless@latest install` 一键挂载，欢迎参考 [扩展开发与 API 指南](./contributing-and-api.md) 提交适配器 PR。

@@ -9,6 +9,7 @@ const {
   linkOrCopyDir,
   resolveNodeBinary,
   quoteCommandBinary,
+  resolvePackageVersion,
 } = require('./shared');
 
 const PLUGIN_NAME = 'agy-tokless';
@@ -107,9 +108,11 @@ function install(options = {}) {
     }
   }
 
+  const version = resolvePackageVersion(sourceDir);
+
   if (!options.silent) {
     console.log('');
-    console.log(`[tokless:antigravity] 已安装至 ${targetDir}`);
+    console.log(`[tokless:antigravity] 已安装 v${version} 至 ${targetDir}`);
     console.log(`   插件源目录 : ${sourceDir}`);
     console.log(`   清单文件   : ${copiedFiles.join(', ')}`);
     console.log(
@@ -133,6 +136,7 @@ function install(options = {}) {
 
   return {
     target: 'antigravity',
+    version,
     targetDir,
     copiedFiles,
     withGuard,

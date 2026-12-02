@@ -559,12 +559,15 @@ function auditMcpAndTools(rootDir, options = {}) {
     const hasLegacyToklessPluginAgents = pluginAgents.some(
       a => a.pluginName === 'agy-tokless' || a.pluginName === 'tokless'
     );
+    const hasThirdPartyPluginAgents = pluginAgents.some(
+      a => a.pluginName !== 'agy-tokless' && a.pluginName !== 'tokless'
+    );
     const versionPhrase = isAffectedVersion === true
       ? `本机 Antigravity CLI v${agyVersion}（>= ${CUSTOM_AGENT_4X_THRESHOLD_VERSION}）`
       : `Antigravity CLI >= ${CUSTOM_AGENT_4X_THRESHOLD_VERSION}（未探测到本机版本，按高危预警）`;
     const fixParts = [];
     if (hasLegacyToklessPluginAgents) {
-      fixParts.push('旧版插件残留 `agents/` 请重跑 `npx tokless install` 自动清理');
+      fixParts.push('旧版插件残留 `agents/` 请重跑 `npx tokless@latest install` 自动清理');
     }
     if (projectAgents.length > 0) {
       fixParts.push('项目自定义 Agent 建议将指令迁入 `AGENTS.md` / `GEMINI.md` 或 `skills/`，停止传 `--agent` 并改用默认 Agent（1 倍原价）');
@@ -572,8 +575,8 @@ function auditMcpAndTools(rootDir, options = {}) {
     if (globalAgents.length > 0) {
       fixParts.push('全局自定义 Agent（`~/.gemini/config/agents/`）建议将指令迁入全局 `rules/` 或 `skills/`，停止传 `--agent` 并改用默认 Agent（1 倍原价）');
     }
-    if (projectAgents.length === 0 && globalAgents.length === 0 && !hasLegacyToklessPluginAgents) {
-      fixParts.push('请停用该插件自定义 Agent 并改用默认 Agent（1 倍原价）');
+    if (hasThirdPartyPluginAgents) {
+      fixParts.push('第三方插件自定义 Agent 请停用并改用默认 Agent（1 倍原价）');
     }
     fixParts.push('闲置 MCP 可用 `agy mcp disable <serverName>` 临时关闭');
     suggestions.push(

@@ -22,7 +22,7 @@
 > **Antigravity CLI >= 1.5.17 计费避坑公告（自定义 Agent 4 倍扣额）**
 > - **4x 扣额雷区**：自 Antigravity CLI `1.5.17` 起，凡通过 `--agent`、`.agents/agents/*`、插件内置 `agents/*` 及其派生子智能体运行的自定义 Agent，均按 `custom_agent` 消耗 **4 倍额度**（社区实测每 1% 周额度等效从 `$6` 降至 `$1.5`）；Google 维护者 `@yaoshengzhe` 已在 [antigravity-cli#1890](https://github.com/google-antigravity/antigravity-cli/issues/1890) 确认该行为属预期设计，官方建议停用 `--agent`，改将规范写在 `AGENTS.md` / `GEMINI.md` 或 `skills/` 中。
 > - **`tokless` 核心能力 100% 安全（1x 原价）**：`skeleton`、`slice`、`audit`、`rules/AGENTS.md`、`skills/` 及可选 `read-guard` 全部在默认 Agent 下运行，保持 **1 倍原价**。
-> - **自动清理旧版 `agents/`**：新版 `npx tokless install` 已默认停装 `agents/`；老版本用户只需重新跑一次 `npx tokless install`，即会自动清理遗留的 `~/.gemini/config/plugins/agy-tokless/agents/` 目录。
+> - **自动清理旧版 `agents/`**：新版 `npx tokless@latest install` 已默认停装 `agents/`；老版本用户只需重新跑一次 `npx tokless@latest install`（全局安装用户先执行 `npm i -g tokless@latest`），即会自动清理遗留的 `~/.gemini/config/plugins/agy-tokless/agents/` 目录。
 > - **1x 原价降 MCP 底座税做法**：坚持用默认 Agent，先运行 `tokless audit project` 揪出闲置 MCP，再执行 `agy mcp disable <name>` 直接关掉（要用时再 `agy mcp enable <name>`）。
 
 ---
@@ -49,15 +49,15 @@
 自动检测并挂载本机已安装的 Antigravity、Claude Code（`~/.claude`）与 Codex CLI（`~/.codex`），默认纯增益安装技能与省流规则（**默认不挂载 `PreToolUse` 子进程钩子，也不安装 Antigravity `agents/`**，零读文件延迟且严守 1x 原价计费；老用户重跑安装会自动清理遗留 `agents/`；`npx` 运行自动切换实体拷贝防软链悬空）：
 
 ```bash
-npx tokless install
+npx tokless@latest install
 ```
 
-按需启用超大文件盲读护栏、指定宿主或一键干净卸载：
+按需启用超大文件盲读护栏、指定宿主或一键干净卸载（使用 `@latest` 可避免命中 `npx` 旧缓存；已全局安装过旧版请先运行 `npm i -g tokless@latest`）：
 
 ```bash
-npx tokless install --with-guard       # 可选启用 PreToolUse 护栏（仅对 >800 行无行号盲读返回骨架，传行号一律放行）
-npx tokless install --target agy       # 仅挂载 Google Antigravity（claude / codex / all 同理）
-npx tokless uninstall --target all     # 一键卸载并无损还原宿主原有配置
+npx tokless@latest install --with-guard       # 可选启用 PreToolUse 护栏（仅对 >800 行无行号盲读返回骨架，传行号一律放行）
+npx tokless@latest install --target agy       # 仅挂载 Google Antigravity（claude / codex / all 同理）
+npx tokless@latest uninstall --target all     # 一键卸载并无损还原宿主原有配置
 ```
 
 不想切终端？直接把下面这段提示词发给你的 AI 编程助手（自动识别当前宿主、适配非原生工具并处理网络降级，装完自动实跑验真）：
@@ -66,14 +66,14 @@ npx tokless uninstall --target all     # 一键卸载并无损还原宿主原有
 请帮我安装启用 tokless 省流套件（要求 Node.js >= 18；若本地已有 tokless 副本直接复用，勿动我的项目业务源码）。
 先做两项判断：
 1. 宿主判断：确认你当前是否属于 tokless 原生支持的 Antigravity / Claude Code / Codex。属于则只针对当前宿主执行安装；不属于（如 Cursor / Windsurf / Cline / Trae / OpenCode 等）则安装全局 CLI（或保留到固定持久目录），并把 skills 与省流规则适配到本宿主的技能/规则机制（按本宿主工具名改写读取参数与 CLI 路径；优先写用户级全局配置，若只能写项目级规则文件则仅追加合并、严禁覆盖原有规则）。
-2. 网络与安装降级：优先跑 npx -y tokless@latest install；若 npx/npm/默认源不可用或超时，按顺序降级：切换国内镜像源（https://registry.npmmirror.com）重试 npx 或 npm i -g tokless → 下载 npm tarball 解压到固定目录后跑 node bin/tokless.js install → 拉取 GitHub 源码包（daoif/tokless）解压到固定目录安装。
+2. 网络与安装降级：优先跑 npx -y tokless@latest install；若 npx/npm/默认源不可用或超时，按顺序降级：切换国内镜像源（https://registry.npmmirror.com）重试 npx 或 npm i -g tokless@latest → 下载 npm tarball 解压到固定目录后跑 node bin/tokless.js install → 拉取 GitHub 源码包（daoif/tokless）解压到固定目录安装。
 安装完成后不要只跑完 install 就宣布生效，必须实跑验收并汇报：
 - 在当前项目（无代码则用 tokless 自身目录）实跑一次 skeleton、slice、audit project 并贴出真实结果摘录；
 - 明确列出写入/改动的文件路径、是否需要重载窗口生效，以及本宿主不支持的能力（如无 PreToolUse 钩子、无原生适配器或无会话账单审计）。
 ```
 
 > **偏好手动配置 Cursor / Windsurf / Cline / Roo Code / Trae / OpenCode？**
-> 运行 `npm i -g tokless`，再将 [`rules/AGENTS.md`](./rules/AGENTS.md) 追加到对应编辑器的全局或项目规则文件即可。各宿主具体安装目录详见 [原理与各工具挂载说明](./docs/why-tokless.md)。
+> 运行 `npm i -g tokless@latest`，再将 [`rules/AGENTS.md`](./rules/AGENTS.md) 追加到对应编辑器的全局或项目规则文件即可。各宿主具体安装目录详见 [原理与各工具挂载说明](./docs/why-tokless.md)。
 
 ---
 
@@ -91,7 +91,7 @@ npx tokless uninstall --target all     # 一键卸载并无损还原宿主原有
 ```bash
 # 1. 代码骨架提取与按符号切片（按需惰性加载 JS/TS、Vue/Svelte、Python、Go、Rust、Java、Kotlin、C/C++、C#、Markdown 解析器）
 npx tokless skeleton . --map                                    # 全仓文件行数与字数鸟瞰图
-npx tokless skeleton ./src --depth 3 --exclude third_party      # 目录级签名与 [L起-L止] 行号地图（自动遵守 .gitignore，显式指向被忽略目录时自动放行）
+npx tokless skeleton ./src --depth 3 --exclude third_party      # 目录级签名与 [L起-L止] 行号地图（默认遵守 .gitignore，加 --no-gitignore 可排查被忽略的生成代码）
 npx tokless skeleton ./driver/hal_uart.c                        # 单文件或 C/C++ 大头文件函数/宏/typedef/结构体定位
 npx tokless slice ./src/server.ts#Server.start --line-numbers   # 单文件按类方法/函数/章节名抗漂移切片（未命中返回候选建议）
 npx tokless slice ./src#Server.start --line-numbers             # 跨目录按符号定位切片（支持 --depth / --exclude；多处命中默认切导航清单，加 --all 全展开）
@@ -118,7 +118,7 @@ npx tokless audit compare latest~1 latest                       # [Antigravity] 
 
 `tokless` 基于 Node.js 标准库从零独立实现，特此感谢以下社区贡献者与开源灵感项目：
 
-- **社区贡献者**：感谢 [@PXY000](https://github.com/PXY000)（跨平台 PowerShell 技能模板、钩子 Node 绝对路径解析、路径安全防护与单测）、[@Mr-PolarBear](https://github.com/Mr-PolarBear)（Java 嵌套类/泛型返回类型/匿名字段过滤与 JS 顶层 IIFE 骨架提取修复）、[@Jefferyu](https://github.com/Jefferyu)（模块化 C/C++ 嵌入式语法骨架解析器、Antigravity 多源 CLI 审计、Pure-Lazy MCP 底座校准与双模型/短窗口缓存断层归因）。
+- **社区贡献者**：感谢 [@PXY000](https://github.com/PXY000)（跨平台 PowerShell 技能模板、钩子 Node 绝对路径解析、路径安全防护与单测）、[@Mr-PolarBear](https://github.com/Mr-PolarBear)（Java 嵌套类/泛型返回类型/匿名字段过滤与 JS 顶层 IIFE 骨架提取修复）、[@Jefferyu](https://github.com/Jefferyu)（模块化 C/C++ 嵌入式语法解析与 typedef Tag 切片、`--no-gitignore`、跨目录 `snake_case` 预过滤修复、Antigravity 多源/全局自定义 Agent 审计、Pure-Lazy MCP 底座校准与双模型/短窗口缓存断层归因）。
 - **灵感致敬**：[HoangP8/tokless](https://github.com/HoangP8/tokless)、[ILoveMyJay/repocontext](https://github.com/ILoveMyJay/repocontext)、[pdavis68/RepoMapper](https://github.com/pdavis68/RepoMapper) 与 [ooples/token-optimizer-mcp](https://github.com/ooples/token-optimizer-mcp)。
 
 如果 `tokless` 切实帮你省下了周额度，欢迎点一颗 **Star** 支持，或关注作者技术手记公众号 **【织歌AI笔记】** 交流实战经验。

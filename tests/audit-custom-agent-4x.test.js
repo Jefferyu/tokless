@@ -151,7 +151,7 @@ test('auditProject scans global plugin agents, detects legacy agy-tokless leftov
     assert.equal(risk.totalDetected, 1);
 
     const md = formatProjectMarkdown(report);
-    assert.match(md, /npx tokless install/);
+    assert.match(md, /npx tokless@latest install/);
     assert.match(md, /agy-tokless/);
     assert.match(md, /#1890/);
     assert.doesNotMatch(md, /ignored-agent/);
@@ -509,8 +509,22 @@ test('auditProject scans global ~/.gemini/config/agents, nested <name>/agent.md 
     assert.match(md, /global-helper/);
     assert.match(md, /nested-global/);
     assert.match(md, /ws-nested-agent/);
+    assert.match(md, /项目自定义 Agent 定义 \(`agents\/`\)/);
     assert.doesNotMatch(md, /should-skip/);
     assert.doesNotMatch(md, /disabled-ws-mcp/);
+
+    // 5. Third-party global plugin agent warning must not be suppressed when project/global agents coexist
+    const thirdPartyPlugAgents = path.join(homeDir, '.gemini', 'config', 'plugins', 'third-party-plug', 'agents');
+    fs.mkdirSync(thirdPartyPlugAgents, { recursive: true });
+    fs.writeFileSync(
+      path.join(thirdPartyPlugAgents, 'ext-agent.md'),
+      '---\nname: ext-agent\n---\nThird-party plugin agent.\n',
+      'utf8'
+    );
+    const coexistReport = auditProject(projDir, { homeDir, agyVersion: '1.5.21' });
+    const coexistAlert = coexistReport.mcpAndToolTax.suggestions.find((s) => s.includes('[4x 扣额雷区告警]'));
+    assert.ok(coexistAlert, 'Expected 4x alert when project, global, and third-party plugin agents coexist');
+    assert.match(coexistAlert, /第三方插件自定义 Agent 请停用/);
   } finally {
     fs.rmSync(base, { recursive: true, force: true });
   }

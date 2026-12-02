@@ -1008,7 +1008,7 @@ function parseCCpp(lines, ext = '.c', options = {}) {
         const aliasMatch = tailClean.match(/\**\s*([A-Za-z_]\w*)(?:\s*\[[^\]]*\])?(?:\s*,|$)/);
         if (aliasMatch) aliasName = aliasMatch[1];
         const tagKeywordMatch = headerNoAttr.match(
-          /^typedef\s+(?:const\s+|volatile\s+)?(?:struct|union|enum)\s+([\s\S]+)$/
+          /^typedef\s+(?:const\s+|volatile\s+)?(?:struct|union|enum(?:\s+class|\s+struct)?)\s+([\s\S]+)$/
         );
         if (tagKeywordMatch) {
           const afterKw = stripCCppAttributes(tagKeywordMatch[1]).trim();

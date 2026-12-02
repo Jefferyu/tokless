@@ -47,4 +47,4 @@ node "$env:USERPROFILE\.gemini\config\plugins\agy-tokless\tools\agy-audit\cli.js
 
 - **保持默认 Agent（1x 原价）**：自 Antigravity CLI `1.5.17` 起，自定义 Agent（`--agent`、`.agents/agents/*`、插件内置 `agents/*` 及派生子智能体）会触发 `custom_agent` **4 倍扣额**（见 [antigravity-cli#1890](https://github.com/google-antigravity/antigravity-cli/issues/1890)）。**不要再通过切换自定义 Agent 来省 MCP 税**，改将规范留在 `AGENTS.md` / `GEMINI.md` 或 `skills/` 中。
 - **用 `agy mcp disable` 直接关掉闲置 MCP**：先跑 `tokless audit project <项目目录>` 定位闲置或高开销的外部 MCP，再直接执行 `agy mcp disable <name>` 关闭它（需要时再 `agy mcp enable <name>` 恢复），全程维持 1x 原价。
-- **清理旧版 `agents/` 残留**：若体检提示插件目录下仍残留 `~/.gemini/config/plugins/agy-tokless/agents/`，重跑一次 `npx tokless install` 即可自动清理。
+- **清理旧版 `agents/` 残留**：若体检提示插件目录下仍残留 `~/.gemini/config/plugins/agy-tokless/agents/`，重跑一次 `npx tokless@latest install`（全局安装用户先跑 `npm i -g tokless@latest`）即可自动清理。

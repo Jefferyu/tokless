@@ -26,7 +26,7 @@ In multi-step agent loops, `Cumulative Cache Read ≈ Average Context Size × Mo
 
 ## 2. Where Each Target Installs & How to Use Day-to-Day
 
-### Built-in One-Command Targets (`npx tokless install`)
+### Built-in One-Command Targets (`npx tokless@latest install`)
 
 - **Google Antigravity** (`--target agy`):
   - **Installed to**: `~/.gemini/config/plugins/agy-tokless/` (`plugin.json`, `rules/AGENTS.md`, `skills/`; plus `hooks.json` when `--with-guard` is passed). To avoid the 4x custom-agent quota billing introduced in Antigravity CLI `>= 1.5.17` (see [antigravity-cli#1890](https://github.com/google-antigravity/antigravity-cli/issues/1890)), the installer no longer mounts `agents/` by default and automatically removes any legacy `agents/` directory on reinstall/upgrade.
@@ -40,6 +40,6 @@ In multi-step agent loops, `Cumulative Cache Read ≈ Average Context Size × Mo
 
 ### Cursor, Windsurf, Cline, Roo Code, Trae, OpenCode & Others
 
-1. Install globally via `npm i -g tokless` (exposes `tokless skeleton` and `tokless audit project`);
+1. Install or upgrade globally via `npm i -g tokless@latest` (exposes `tokless skeleton` and `tokless audit project`);
 2. Copy [`rules/AGENTS.md`](../rules/AGENTS.md) into your project's root `AGENTS.md` (or `.cursor/rules/`, `.windsurfrules`, `.clinerules`, etc.).
-3. Want native `npx tokless install` support for your favorite editor? See the [API & Contributing Guide](./contributing-and-api.en.md) to add a target adapter!
+3. Want native `npx tokless@latest install` support for your favorite editor? See the [API & Contributing Guide](./contributing-and-api.en.md) to add a target adapter!

@@ -367,6 +367,15 @@ typedef union Payload_u {
     float f;
 } PayloadType;
 
+typedef enum class ScopedMode_e {
+    SCOPED_OFF = 0,
+    SCOPED_ON = 1
+} ScopedModeType;
+
+typedef enum struct ScopedFlag_e {
+    FLAG_NONE = 0
+} ScopedFlagType;
+
 typedef struct {
     int anon;
 } AnonType;
@@ -393,6 +402,8 @@ struct DirectStruct {
     assert.deepEqual(byName.get('FrameType').extraAliases, ['Frame_s']);
     assert.deepEqual(byName.get('DriverStateType').extraAliases, ['DriverState_e']);
     assert.deepEqual(byName.get('PayloadType').extraAliases, ['Payload_u']);
+    assert.deepEqual(byName.get('ScopedModeType').extraAliases, ['ScopedMode_e']);
+    assert.deepEqual(byName.get('ScopedFlagType').extraAliases, ['ScopedFlag_e']);
 
     // Anonymous typedef, same-name tag/alias, and blockless forward typedef must not attach extraAliases
     assert.equal(byName.get('AnonType').extraAliases, undefined);

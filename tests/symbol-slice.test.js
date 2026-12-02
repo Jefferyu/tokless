@@ -879,10 +879,15 @@ test('C typedef struct/union/enum tag slicing: supports tag lookup, keeps alias 
   const fwdTagRes = sliceSymbolFromText(headerCode, '.h', 'FwdOnlyTag', { fileLabel: 'can.h' });
   assert.equal(fwdTagRes.found, false);
 
-  // 4. Cross-directory lookup by typedef tag and tier priority across files
+  // 4. Cross-directory lookup by typedef tag (including multi-underscore snake_case tag) and tier priority across files
   withTempDir('tokless-c-tag-dir-', (dir) => {
     writeTree(dir, {
       'inc/frame.h': [
+        'typedef struct Can_Config_s {',
+        '    unsigned int baudrate;',
+        '    unsigned char channel;',
+        '} Can_ConfigType;',
+        '',
         'typedef struct FrameTag {',
         '    unsigned char len;',
         '} FrameAlias;',
@@ -899,6 +904,13 @@ test('C typedef struct/union/enum tag slicing: supports tag lookup, keeps alias 
         '',
       ].join('\n'),
     });
+
+    const dirSnakeTag = sliceSymbol(dir, 'Can_Config_s');
+    assert.equal(dirSnakeTag.found, true);
+    assert.equal(dirSnakeTag.prefilterMiss, 0);
+    assert.equal(dirSnakeTag.matchTier, 2);
+    assert.equal(dirSnakeTag.matches[0].relPath, 'inc/frame.h');
+    assert.equal(dirSnakeTag.matches[0].name, 'Can_ConfigType');
 
     const dirTag = sliceSymbol(dir, 'FrameTag');
     assert.equal(dirTag.found, true);

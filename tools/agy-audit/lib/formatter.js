@@ -468,13 +468,13 @@ function formatProjectMarkdown(report) {
     }
     for (const p of risk.pluginAgents || []) {
       const action = (p.pluginName === 'agy-tokless' || p.pluginName === 'tokless')
-        ? '重跑 `npx tokless install` 自动清理旧版插件残留'
+        ? '重跑 `npx tokless@latest install` 自动清理旧版插件残留'
         : '停用插件自定义 Agent，改用默认 Agent';
       lines.push(`| 全局插件 (\`${escapePipe(p.pluginName)}\`) | \`${escapePipe(p.name)}\` | \`${escapePipe(p.path)}\` | ${action} |`);
     }
     lines.push('');
     if (hasLegacyToklessPlugin) {
-      lines.push(`- **旧版插件清理**: 检测到全局插件目录残留旧版自定义 Agent，直接运行 \`npx tokless install\` 即可自动清理。`);
+      lines.push(`- **旧版插件清理**: 检测到全局插件目录残留旧版自定义 Agent，直接运行 \`npx tokless@latest install\` 即可自动清理。`);
     }
     lines.push(`- **1 倍原价替代方案**: 坚持使用默认 Agent（不传 \`--agent\`），把规则写入 \`AGENTS.md\` / \`GEMINI.md\`、按需手艺写入 \`skills/\`；闲置 MCP 直接用 \`agy mcp disable <serverName>\` 临时关闭。`);
     lines.push('');
@@ -486,7 +486,7 @@ function formatProjectMarkdown(report) {
         a => a.pluginName === 'agy-tokless' || a.pluginName === 'tokless'
       );
       const cleanupHint = hasLegacyToklessPlugin
-        ? '（检测到旧版插件残留 `agents/`，可先运行 `npx tokless install` 提前清理）'
+        ? '（检测到旧版插件残留 `agents/`，可先运行 `npx tokless@latest install` 提前清理）'
         : '';
       lines.push(`- ℹ️ 本机 Antigravity CLI 为 \`v${risk.agyVersion}\`（暂低于 \`${risk.thresholdVersion}\`），但已检出 **${risk.totalDetected}** 个自定义 Agent（${countBreakdown}）${cleanupHint}；一旦升级至 \`>= ${risk.thresholdVersion}\`，使用自定义 Agent 将按 **4 倍（4x）** 额度计费（详见 [#1890](${risk.issueUrl})），建议提前改用默认 Agent + \`AGENTS.md\` / \`skills/\` + \`agy mcp disable <name>\`。`);
     } else {
@@ -551,7 +551,7 @@ function formatProjectMarkdown(report) {
     }
 
     if (mcpAndToolTax.agents.length > 0) {
-      lines.push(`#### 项目自定义 Agent 定义 (\`agents/*.md\`)`);
+      lines.push(`#### 项目自定义 Agent 定义 (\`agents/\`)`);
       lines.push('');
       lines.push(`| Agent 名称 | 配置文件 | \`inheritMcp\` | 工具授权 (\`tools\`) | 单步工具+MCP底座 | 相对默认单步差值 |`);
       lines.push(`| :--- | :--- | :--- | :--- | :--- | :--- |`);

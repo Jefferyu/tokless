@@ -22,7 +22,7 @@
 > **Antigravity CLI >= 1.5.17 Billing Notice (4x Quota on Custom Agents)**
 > - **The 4x pitfall**: Starting in Antigravity CLI `1.5.17`, any custom agent (`--agent`, `.agents/agents/*`, plugin-bundled `agents/*`, and subagents spawned from them) is billed as `custom_agent` at **4x quota** (community measurements show 1% weekly quota drops from ~$6 to ~$1.5 equivalent). Google maintainer `@yaoshengzhe` confirmed in [antigravity-cli#1890](https://github.com/google-antigravity/antigravity-cli/issues/1890) that *"This is intentional, not a regression"*, recommending users drop `--agent` and place instructions in `AGENTS.md` / `GEMINI.md` or `skills/` instead.
 > - **Core `tokless` features stay 100% safe at 1x**: `skeleton`, `slice`, `audit`, `rules/AGENTS.md`, `skills/`, and opt-in `read-guard` all run under the default Agent at **1x standard billing**.
-> - **Automatic legacy `agents/` cleanup**: `npx tokless install` no longer installs `agents/` for Antigravity by default; upgrading or re-running `npx tokless install` automatically removes any legacy `~/.gemini/config/plugins/agy-tokless/agents/` directory.
+> - **Automatic legacy `agents/` cleanup**: `npx tokless@latest install` no longer installs `agents/` for Antigravity by default; upgrading or re-running `npx tokless@latest install` (or `npm i -g tokless@latest` if installed globally) automatically removes any legacy `~/.gemini/config/plugins/agy-tokless/agents/` directory.
 > - **How to cut MCP overhead at 1x rate**: Keep using the default Agent, run `tokless audit project` to locate idle MCP servers, and disable them directly with `agy mcp disable <name>` (re-enable anytime with `agy mcp enable <name>`).
 
 ---
@@ -49,15 +49,15 @@ Two isolated Git worktrees from commit `3908815`, running the exact same model a
 Auto-detects and installs skills and rules into Google Antigravity, Claude Code (`~/.claude`), and Codex CLI (`~/.codex`). **Omits `PreToolUse` child-process hooks and Antigravity `agents/` by default** for zero read latency and 1x standard billing (re-running install automatically purges legacy `agents/`; automatically copies files when invoked via `npx`):
 
 ```bash
-npx tokless install
+npx tokless@latest install
 ```
 
-Opt in to the `>800`-line unsliced blind-read guard, target specific hosts, or cleanly uninstall anytime:
+Opt in to the `>800`-line unsliced blind-read guard, target specific hosts, or cleanly uninstall anytime (pinning `@latest` avoids stale `npx` caches; if previously installed globally, upgrade via `npm i -g tokless@latest`):
 
 ```bash
-npx tokless install --with-guard       # Opt-in PreToolUse hook (returns skeleton only on unsliced reads >800 lines)
-npx tokless install --target agy       # Target agy, claude, codex, or all
-npx tokless uninstall --target all     # Cleanly remove and restore original host settings
+npx tokless@latest install --with-guard       # Opt-in PreToolUse hook (returns skeleton only on unsliced reads >800 lines)
+npx tokless@latest install --target agy       # Target agy, claude, codex, or all
+npx tokless@latest uninstall --target all     # Cleanly remove and restore original host settings
 ```
 
 Prefer letting your AI coding agent handle setup? Paste the prompt below (auto-detects your host, adapts non-native agents safely, falls back cleanly on network issues, and verifies with real runs):
@@ -66,14 +66,14 @@ Prefer letting your AI coding agent handle setup? Paste the prompt below (auto-d
 Please install and enable the tokless token-saving toolkit for me (requires Node.js >= 18; reuse any existing local copy if present, and do not modify my project source code).
 Check two things first:
 1. Host detection: Check whether you are one of the natively supported hosts (Antigravity / Claude Code / Codex). If yes, install only for the current host. If not (e.g. Cursor / Windsurf / Cline / Roo Code / Trae / OpenCode), install the global CLI (or keep tokless in a persistent directory) and adapt its skills and lean-reading rules to this host's own skills/rules mechanism (rewrite file-read tool names/params and CLI paths to match this host; prefer user-level global config, and if only project-level rules are supported, append/merge without overwriting existing rules).
-2. Network & install fallback: Try `npx -y tokless@latest install` first. If npx/npm or the default registry fails or times out, fall back in order: retry `npx` or `npm i -g tokless` with a working registry mirror → download the npm tarball to a persistent directory and run `node bin/tokless.js install` → download the GitHub source archive (`daoif/tokless`) to a persistent directory and install from there.
+2. Network & install fallback: Try `npx -y tokless@latest install` first. If npx/npm or the default registry fails or times out, fall back in order: retry `npx` or `npm i -g tokless@latest` with a working registry mirror → download the npm tarball to a persistent directory and run `node bin/tokless.js install` → download the GitHub source archive (`daoif/tokless`) to a persistent directory and install from there.
 Do not claim success just because install exited 0. Verify and report with real evidence:
 - Run `skeleton`, `slice`, and `audit project` once against this project (or tokless's own directory if no code is present) and quote real output snippets.
 - List the exact file paths created/modified, whether a reload/restart is needed, and which capabilities this host does not support (e.g. no PreToolUse hook, no native adapter, or no session audit).
 ```
 
 > **Prefer manual setup for Cursor, Windsurf, Cline, Roo Code, Trae, or OpenCode?**
-> Run `npm i -g tokless` and append [`rules/AGENTS.md`](./rules/AGENTS.md) to your editor's global or project rule file. See [Core Mechanics & Per-Host Setup](./docs/why-tokless.en.md) for per-host paths.
+> Run `npm i -g tokless@latest` and append [`rules/AGENTS.md`](./rules/AGENTS.md) to your editor's global or project rule file. See [Core Mechanics & Per-Host Setup](./docs/why-tokless.en.md) for per-host paths.
 
 ---
 
@@ -89,7 +89,7 @@ Do not claim success just because install exited 0. Verify and report with real 
 ```bash
 # 1. Code skeletons & symbol slicing (lazy-loads JS/TS, Vue/Svelte, Python, Go, Rust, Java, Kotlin, C/C++, C#, Markdown)
 npx tokless skeleton . --map                                    # Fast repo file line/char overview
-npx tokless skeleton ./src --depth 3 --exclude third_party      # Directory [Lstart-Lend] map (respects .gitignore; explicit ignored-dir targets auto-penetrate)
+npx tokless skeleton ./src --depth 3 --exclude third_party      # Directory [Lstart-Lend] map (respects .gitignore; pass --no-gitignore for generated dirs)
 npx tokless skeleton ./driver/hal_uart.c                        # Single file or large C/C++ header skeleton
 npx tokless slice ./src/server.ts#Server.start --line-numbers   # Single-file drift-proof slice by symbol/method/section (with typo suggestions)
 npx tokless slice ./src#Server.start --line-numbers             # Cross-directory symbol slice (supports --depth / --exclude / --all for multi-hit expansion)
@@ -116,7 +116,7 @@ npx tokless audit compare latest~1 latest                       # [Antigravity] 
 
 Built from scratch on the Node.js standard library. Special thanks to:
 
-- **Contributors**: [@PXY000](https://github.com/PXY000) (cross-platform PowerShell skill templates, absolute Node resolution in hooks, path traversal guards & tests), [@Mr-PolarBear](https://github.com/Mr-PolarBear) (Java nested classes, dotted/generic return types, anonymous field filtering & JS top-level IIFE fixes), and [@Jefferyu](https://github.com/Jefferyu) (modular C/C++ embedded skeleton parser, multi-source Antigravity CLI audit, Pure-Lazy MCP tax calibration & dual-model/short-window cache cliff attribution).
+- **Contributors**: [@PXY000](https://github.com/PXY000) (cross-platform PowerShell skill templates, absolute Node resolution in hooks, path traversal guards & tests), [@Mr-PolarBear](https://github.com/Mr-PolarBear) (Java nested classes, dotted/generic return types, anonymous field filtering & JS top-level IIFE fixes), and [@Jefferyu](https://github.com/Jefferyu) (modular C/C++ embedded parser & typedef tag slicing, `--no-gitignore`, cross-directory `snake_case` prefilter fix, multi-source & global custom-agent audits, Pure-Lazy MCP tax calibration & dual-model/short-window cache cliff attribution).
 - **Open-Source Inspiration**: [HoangP8/tokless](https://github.com/HoangP8/tokless), [ILoveMyJay/repocontext](https://github.com/ILoveMyJay/repocontext), [pdavis68/RepoMapper](https://github.com/pdavis68/RepoMapper), and [ooples/token-optimizer-mcp](https://github.com/ooples/token-optimizer-mcp).
 
 ## License
