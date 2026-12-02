@@ -442,6 +442,10 @@ function formatProjectMarkdown(report) {
   lines.push('');
 
   const risk = mcpAndToolTax && mcpAndToolTax.customAgentBillingRisk;
+  const globalAgentsList = (risk && Array.isArray(risk.globalAgents)) ? risk.globalAgents : [];
+  const countBreakdown = globalAgentsList.length > 0
+    ? `项目内 ${(risk.projectAgents || []).length} 个 / 全局自定义 ${globalAgentsList.length} 个 / 全局插件 ${(risk.pluginAgents || []).length} 个`
+    : `项目内 ${(risk && risk.projectAgents ? risk.projectAgents : []).length} 个 / 全局插件 ${(risk && risk.pluginAgents ? risk.pluginAgents : []).length} 个`;
   if (risk && risk.hasRisk) {
     const versionBadge = risk.agyVersion
       ? `\`v${risk.agyVersion}\`（已命中 \`>= ${risk.thresholdVersion}\` 阈值）`
@@ -452,12 +456,15 @@ function formatProjectMarkdown(report) {
     lines.push(`### 🚨 Antigravity 自定义 Agent 4x 扣额雷区体检`);
     lines.push('');
     lines.push(`- **本机 Antigravity CLI**: ${versionBadge}`);
-    lines.push(`- **高危结论**: 共检出 **${risk.totalDetected}** 个自定义 Agent（项目内 ${(risk.projectAgents || []).length} 个 / 全局插件 ${(risk.pluginAgents || []).length} 个）。自 Antigravity CLI \`${risk.thresholdVersion}\` 起，使用自定义 Agent（\`--agent\`、\`.agents/agents/*\`、插件内置 \`agents/*\` 及其派生子代理）会按 **4 倍（4x）** 额度计费；默认 Agent 维持 **1 倍原价**（官方确认详见 [#1890](${risk.issueUrl})）。`);
+    lines.push(`- **高危结论**: 共检出 **${risk.totalDetected}** 个自定义 Agent（${countBreakdown}）。自 Antigravity CLI \`${risk.thresholdVersion}\` 起，使用自定义 Agent（\`--agent\`、\`.agents/agents/*\`、\`~/.gemini/config/agents/*\`、插件内置 \`agents/*\` 及其派生子代理）会按 **4 倍（4x）** 额度计费；默认 Agent 维持 **1 倍原价**（官方确认详见 [#1890](${risk.issueUrl})）。`);
     lines.push('');
     lines.push(`| 来源 | Agent 名称 | 位置 / 路径 | 建议处置 |`);
     lines.push(`| :--- | :--- | :--- | :--- |`);
     for (const a of risk.projectAgents || []) {
       lines.push(`| 项目自定义 | \`${escapePipe(a.name)}\` | \`${escapePipe(a.relPath)}\` | 将指令迁入 \`AGENTS.md\` / \`skills/\`，改用默认 Agent |`);
+    }
+    for (const g of globalAgentsList) {
+      lines.push(`| 全局自定义 | \`${escapePipe(g.name)}\` | \`${escapePipe(g.path)}\` | 将指令迁入全局 \`rules/\` / \`skills/\`，改用默认 Agent |`);
     }
     for (const p of risk.pluginAgents || []) {
       const action = (p.pluginName === 'agy-tokless' || p.pluginName === 'tokless')
@@ -481,7 +488,7 @@ function formatProjectMarkdown(report) {
       const cleanupHint = hasLegacyToklessPlugin
         ? '（检测到旧版插件残留 `agents/`，可先运行 `npx tokless install` 提前清理）'
         : '';
-      lines.push(`- ℹ️ 本机 Antigravity CLI 为 \`v${risk.agyVersion}\`（暂低于 \`${risk.thresholdVersion}\`），但已检出 **${risk.totalDetected}** 个自定义 Agent（项目内 ${(risk.projectAgents || []).length} 个 / 全局插件 ${(risk.pluginAgents || []).length} 个）${cleanupHint}；一旦升级至 \`>= ${risk.thresholdVersion}\`，使用自定义 Agent 将按 **4 倍（4x）** 额度计费（详见 [#1890](${risk.issueUrl})），建议提前改用默认 Agent + \`AGENTS.md\` / \`skills/\` + \`agy mcp disable <name>\`。`);
+      lines.push(`- ℹ️ 本机 Antigravity CLI 为 \`v${risk.agyVersion}\`（暂低于 \`${risk.thresholdVersion}\`），但已检出 **${risk.totalDetected}** 个自定义 Agent（${countBreakdown}）${cleanupHint}；一旦升级至 \`>= ${risk.thresholdVersion}\`，使用自定义 Agent 将按 **4 倍（4x）** 额度计费（详见 [#1890](${risk.issueUrl})），建议提前改用默认 Agent + \`AGENTS.md\` / \`skills/\` + \`agy mcp disable <name>\`。`);
     } else {
       lines.push(`- ℹ️ 本机 Antigravity CLI 为 \`v${risk.agyVersion}\`（\`>= ${risk.thresholdVersion}\`），当前未检出自定义 Agent；请继续使用默认 Agent（1 倍原价），切勿使用 \`--agent\` 或自定义 Agent 以免触发 **4 倍（4x）** 扣额（详见 [#1890](${risk.issueUrl})），闲置 MCP 可通过 \`agy mcp disable <name>\` 关闭。`);
     }

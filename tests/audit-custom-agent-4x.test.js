@@ -402,3 +402,116 @@ test('analyzeSession attaches customAgentWarning only for non-default custom age
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+test('auditProject scans global ~/.gemini/config/agents, nested <name>/agent.md & workspace plugin symlinks/disabled state', () => {
+  const { base, homeDir, projDir } = createIsolatedDirs('tokless-4x-global-ws-');
+  try {
+    // 1. Personal global custom agents: flat <name>.md and nested <name>/agent.md
+    const globalAgentsDir = path.join(homeDir, '.gemini', 'config', 'agents');
+    fs.mkdirSync(path.join(globalAgentsDir, 'nested-global'), { recursive: true });
+    fs.writeFileSync(
+      path.join(globalAgentsDir, 'global-helper.md'),
+      '---\nname: global-helper\ninheritMcp: false\n---\nGlobal flat agent.\n',
+      'utf8'
+    );
+    fs.writeFileSync(
+      path.join(globalAgentsDir, 'nested-global', 'agent.md'),
+      '---\ninheritMcp: true\n---\nGlobal nested agent.\n',
+      'utf8'
+    );
+
+    // 2. Workspace nested <name>/agent.md
+    const wsNestedAgentDir = path.join(projDir, '.agents', 'agents', 'ws-nested');
+    fs.mkdirSync(wsNestedAgentDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(wsNestedAgentDir, 'agent.md'),
+      '---\nname: ws-nested-agent\ntools:\n  - read_file\n---\nWorkspace nested agent.\n',
+      'utf8'
+    );
+
+    // 3. Disabled workspace plugin (must skip both its agents/ and mcp_config.json)
+    const disabledWsPlug = path.join(projDir, '.agents', 'plugins', 'disabled-ws-plug');
+    fs.mkdirSync(path.join(disabledWsPlug, 'agents'), { recursive: true });
+    fs.writeFileSync(
+      path.join(disabledWsPlug, 'plugin.json'),
+      JSON.stringify({ name: 'disabled-ws-plug', disabled: true }),
+      'utf8'
+    );
+    fs.writeFileSync(
+      path.join(disabledWsPlug, 'mcp_config.json'),
+      JSON.stringify({ mcpServers: { 'disabled-ws-mcp': { command: 'node', args: ['srv.js'] } } }),
+      'utf8'
+    );
+    fs.writeFileSync(
+      path.join(disabledWsPlug, 'agents', 'should-skip.md'),
+      '---\nname: should-skip\n---\nShould not be scanned.\n',
+      'utf8'
+    );
+
+    // 4. Symlinked / Junction workspace plugin (must be followed & scanned)
+    const realPlugSrc = path.join(base, 'external-plug-src');
+    fs.mkdirSync(path.join(realPlugSrc, 'agents', 'linked-nested'), { recursive: true });
+    fs.writeFileSync(
+      path.join(realPlugSrc, 'plugin.json'),
+      JSON.stringify({ name: 'linked-ws-plug' }),
+      'utf8'
+    );
+    fs.writeFileSync(
+      path.join(realPlugSrc, 'mcp_config.json'),
+      JSON.stringify({ mcpServers: { 'linked-ws-mcp': { command: 'node', args: ['srv.js'] } } }),
+      'utf8'
+    );
+    fs.writeFileSync(
+      path.join(realPlugSrc, 'agents', 'linked-nested', 'agent.md'),
+      '---\nname: linked-plug-agent\n---\nLinked plugin agent.\n',
+      'utf8'
+    );
+    const linkedWsPlug = path.join(projDir, '.agents', 'plugins', 'linked-ws-plug');
+    let symlinkCreated = false;
+    try {
+      fs.symlinkSync(realPlugSrc, linkedWsPlug, process.platform === 'win32' ? 'junction' : 'dir');
+      symlinkCreated = true;
+    } catch (_) {
+      symlinkCreated = false;
+    }
+
+    const report = auditProject(projDir, { homeDir, agyVersion: '1.5.21' });
+    const risk = report.mcpAndToolTax.customAgentBillingRisk;
+
+    assert.equal(risk.hasRisk, true);
+    assert.equal(risk.severity, 'high');
+    assert.equal(risk.globalAgents.length, 2);
+    assert.deepEqual(
+      risk.globalAgents.map((a) => a.name).sort(),
+      ['global-helper', 'nested-global']
+    );
+    assert.ok(
+      risk.globalAgents.some((a) => a.path === '~/.gemini/config/agents/nested-global/agent.md')
+    );
+
+    const projectNames = risk.projectAgents.map((a) => a.name).sort();
+    assert.ok(projectNames.includes('ws-nested-agent'));
+    assert.ok(!projectNames.includes('should-skip'));
+
+    const mcpNames = report.mcpAndToolTax.mcpServers.map((s) => s.name);
+    assert.ok(!mcpNames.includes('disabled-ws-mcp'));
+
+    if (symlinkCreated) {
+      assert.ok(projectNames.includes('linked-plug-agent'));
+      assert.ok(mcpNames.includes('linked-ws-mcp'));
+      assert.equal(risk.totalDetected, 4);
+    } else {
+      assert.equal(risk.totalDetected, 3);
+    }
+
+    const md = formatProjectMarkdown(report);
+    assert.match(md, /全局自定义/);
+    assert.match(md, /global-helper/);
+    assert.match(md, /nested-global/);
+    assert.match(md, /ws-nested-agent/);
+    assert.doesNotMatch(md, /should-skip/);
+    assert.doesNotMatch(md, /disabled-ws-mcp/);
+  } finally {
+    fs.rmSync(base, { recursive: true, force: true });
+  }
+});
