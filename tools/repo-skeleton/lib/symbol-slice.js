@@ -256,6 +256,26 @@ function buildQualifiedItems(items, ext = '') {
       aliases.add(bareFull.join('.'));
     }
 
+    const primaryAliases = [...aliases].filter(Boolean);
+    const extraShortAliases = [];
+    const extraQualifiedAliases = [];
+    if (Array.isArray(item.extraAliases)) {
+      for (let ei = 0; ei < item.extraAliases.length; ei++) {
+        const ea = String(item.extraAliases[ei] || '').trim();
+        if (!ea || aliases.has(ea)) continue;
+        extraShortAliases.push(ea);
+        aliases.add(ea);
+        if (parentSegments.length > 0) {
+          const eaFull = [...parentSegments, ea];
+          const eaDot = eaFull.join('.');
+          const eaColon = eaFull.join('::');
+          extraQualifiedAliases.push(eaDot, eaColon);
+          aliases.add(eaDot);
+          aliases.add(eaColon);
+        }
+      }
+    }
+
     scopeStack.push({
       depth,
       kind: item.kind,
@@ -268,6 +288,9 @@ function buildQualifiedItems(items, ext = '') {
       parents: fullSegments.slice(0, -1),
       segments: fullSegments,
       qualifiedName,
+      primaryAliases,
+      extraShortAliases,
+      extraQualifiedAliases,
       aliases: [...aliases].filter(Boolean),
     };
   });
@@ -318,7 +341,8 @@ function matchQualifiedItemsWithTier(qualifiedItems, rawQuery, ext = '') {
     const querySegs = splitHierarchySegments(query, isMarkdown);
 
     matched = qualifiedItems.filter((item) => {
-      if (item.aliases.includes(query)) return true;
+      const primary = item.primaryAliases || item.aliases;
+      if (primary.includes(query)) return true;
       return (
         item.segments.length === querySegs.length &&
         segmentsSuffixMatch(item.segments, querySegs, false, false)
@@ -331,6 +355,11 @@ function matchQualifiedItemsWithTier(qualifiedItems, rawQuery, ext = '') {
         (item) =>
           item.segments.length === querySegs.length &&
           segmentsSuffixMatch(item.segments, querySegs, false, true)
+      );
+      if (matched.length > 0) tier = 2;
+    } else if (matched.length === 0) {
+      matched = qualifiedItems.filter(
+        (item) => Array.isArray(item.extraQualifiedAliases) && item.extraQualifiedAliases.includes(query)
       );
       if (matched.length > 0) tier = 2;
     }
@@ -375,6 +404,11 @@ function matchQualifiedItemsWithTier(qualifiedItems, rawQuery, ext = '') {
       const cleanQuery = stripMarkdownDecorations(query);
       matched = qualifiedItems.filter((item) => item.cleanName === cleanQuery);
       if (matched.length > 0) tier = 2;
+    } else if (matched.length === 0) {
+      matched = qualifiedItems.filter(
+        (item) => Array.isArray(item.extraShortAliases) && item.extraShortAliases.includes(query)
+      );
+      if (matched.length > 0) tier = 2;
     }
 
     if (matched.length === 0) {
@@ -383,6 +417,12 @@ function matchQualifiedItemsWithTier(qualifiedItems, rawQuery, ext = '') {
       matched = qualifiedItems.filter((item) => {
         if (item.name && item.name.toLowerCase() === qLower) return true;
         if (item.shortName && item.shortName.toLowerCase() === qLower) return true;
+        if (
+          Array.isArray(item.extraShortAliases) &&
+          item.extraShortAliases.some((a) => a.toLowerCase() === qLower)
+        ) {
+          return true;
+        }
         if (isMarkdown && item.cleanName && item.cleanName.toLowerCase() === cleanQLower) {
           return true;
         }

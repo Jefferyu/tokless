@@ -346,3 +346,62 @@ test('c-cpp: scanning .c and .h files lazily loads only langs/c-family', () => {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+test('c-cpp: attaches struct/union/enum tag extraAliases for block typedefs without altering skeleton output', () => {
+  const src = `
+typedef struct Can_Config_s {
+    int baudrate;
+} Can_ConfigType;
+
+typedef struct __attribute__((packed)) Frame_s {
+    unsigned char len;
+} FrameType;
+
+typedef enum DriverState_e {
+    DRV_IDLE = 0,
+    DRV_BUSY = 1
+} DriverStateType;
+
+typedef union Payload_u {
+    int i;
+    float f;
+} PayloadType;
+
+typedef struct {
+    int anon;
+} AnonType;
+
+typedef struct SameName {
+    int x;
+} SameName;
+
+typedef struct FwdTag FwdAlias;
+
+struct DirectStruct {
+    int direct;
+};
+`.trimStart();
+
+  withTempFile('tags.h', src, (filePath) => {
+    const res = generateFileSkeleton(filePath);
+    const byName = new Map(res.items.map((it) => [it.name, it]));
+
+    assert.equal(byName.get('Can_ConfigType').kind, 'typedef');
+    assert.deepEqual(byName.get('Can_ConfigType').extraAliases, ['Can_Config_s']);
+    assert.match(byName.get('Can_ConfigType').signature, /typedef struct Can_Config_s \{ \.\.\. \} Can_ConfigType/);
+
+    assert.deepEqual(byName.get('FrameType').extraAliases, ['Frame_s']);
+    assert.deepEqual(byName.get('DriverStateType').extraAliases, ['DriverState_e']);
+    assert.deepEqual(byName.get('PayloadType').extraAliases, ['Payload_u']);
+
+    // Anonymous typedef, same-name tag/alias, and blockless forward typedef must not attach extraAliases
+    assert.equal(byName.get('AnonType').extraAliases, undefined);
+    assert.equal(byName.get('SameName').extraAliases, undefined);
+    assert.equal(byName.get('FwdAlias').kind, 'typedef');
+    assert.equal(byName.get('FwdAlias').extraAliases, undefined);
+
+    // Regular non-typedef struct remains unaffected
+    assert.equal(byName.get('DirectStruct').kind, 'struct');
+    assert.equal(byName.get('DirectStruct').extraAliases, undefined);
+  });
+});
