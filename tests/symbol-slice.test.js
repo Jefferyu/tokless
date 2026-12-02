@@ -647,3 +647,153 @@ test('Cross-directory CLI integration: tokless slice <dir> and repo-skeleton <di
     assert.ok(skelHelp.stdout.includes('--all'));
   });
 });
+
+test('stripMarkdownDecorations & extractPrefilterNeedle: preserve snake_case, callback-safe code spans, escapes & Pass 2 rescue', () => {
+  const {
+    stripMarkdownDecorations,
+    extractPrefilterNeedle,
+  } = require('../tools/repo-skeleton/lib/symbol-slice');
+
+  // 1. CommonMark word-internal underscores and inline code protection (including $& / $1 callback safety)
+  assert.equal(stripMarkdownDecorations('Can_Ip_Init'), 'Can_Ip_Init');
+  assert.equal(stripMarkdownDecorations('get_user_by_id'), 'get_user_by_id');
+  assert.equal(stripMarkdownDecorations('COMPACTION_THRESHOLD_256K'), 'COMPACTION_THRESHOLD_256K');
+  assert.equal(stripMarkdownDecorations('_internal_helper_fn_'), '_internal_helper_fn_');
+  assert.equal(stripMarkdownDecorations('`Can_Ip_Init`'), 'Can_Ip_Init');
+  assert.equal(stripMarkdownDecorations('[**`foo_bar_baz`**](https://example.com)'), 'foo_bar_baz');
+  assert.equal(stripMarkdownDecorations('_italic_ and snake_case_name'), 'italic and snake_case_name');
+  assert.equal(stripMarkdownDecorations('a `$&x` b `$1` c'), 'a $&x b $1 c');
+  assert.equal(stripMarkdownDecorations('foo\\_bar\\_baz'), 'foo_bar_baz');
+  assert.equal(stripMarkdownDecorations('\\_literal\\_'), '_literal_');
+
+  // 2. extractPrefilterNeedle keeps code identifiers intact (including __init__ & _internal_helper_fn_)
+  assert.equal(extractPrefilterNeedle('Can_Ip_Init'), 'can_ip_init');
+  assert.equal(extractPrefilterNeedle('get_user_by_id'), 'get_user_by_id');
+  assert.equal(extractPrefilterNeedle('COMPACTION_THRESHOLD_256K'), 'compaction_threshold_256k');
+  assert.equal(extractPrefilterNeedle('__init__'), '__init__');
+  assert.equal(extractPrefilterNeedle('_internal_helper_fn_'), '_internal_helper_fn_');
+  assert.equal(extractPrefilterNeedle('ns::MyClass::do_something_fast'), 'do_something_fast');
+  assert.equal(extractPrefilterNeedle('How `parse_json_file` works'), 'parse_json_file');
+
+  // 3. Multi-language cross-directory snake_case / SCREAMING_SNAKE_CASE / Markdown & Pass 2 exact-hit rescue
+  withTempDir('tokless-snake-case-', (dir) => {
+    writeTree(dir, {
+      'src/can_ip.c': [
+        'int Can_Ip_Init(int channel) {',
+        '    return channel + 1;',
+        '}',
+        '',
+      ].join('\n'),
+      'src/can_ip.h': [
+        'extern int Can_Ip_Init(int channel);',
+        '',
+      ].join('\n'),
+      'src/users.py': [
+        'class UserRepo:',
+        '    def __init__(self, dsn):',
+        '        self.dsn = dsn',
+        '',
+        '    def _internal_helper_fn_(self):',
+        '        return True',
+        '',
+        'def get_user_by_id(user_id):',
+        '    return user_id',
+        '',
+      ].join('\n'),
+      'src/parser.rs': [
+        'pub fn parse_json_file(path: &str) -> bool {',
+        '    !path.is_empty()',
+        '}',
+        '',
+      ].join('\n'),
+      'src/worker.cpp': [
+        'namespace demo::net {',
+        'class Worker {',
+        'public:',
+        '    void do_something_fast();',
+        '};',
+        'void Worker::do_something_fast() {',
+        '    return;',
+        '}',
+        '}',
+        '',
+      ].join('\n'),
+      'src/const.js': [
+        'const COMPACTION_THRESHOLD_256K = 256000;',
+        'function run_batch_sync_job() {',
+        '  return COMPACTION_THRESHOLD_256K;',
+        '}',
+        '',
+      ].join('\n'),
+      'docs/guide.md': [
+        '# Guide',
+        '',
+        '## How `parse_json_file` works',
+        'Reads and validates JSON.',
+        '',
+        '## foo\\_bar\\_baz',
+        'Escaped underscores heading.',
+        '',
+        '## bold',
+        'Plain bold heading for Pass 2 exact fallback verification.',
+        '',
+      ].join('\n'),
+    });
+
+    // Pass 1 direct hits across C, Python, Rust, C++, JS, Markdown
+    const cRes = sliceSymbol(dir, 'Can_Ip_Init');
+    assert.equal(cRes.found, true);
+    assert.equal(cRes.prefilterMiss, 0);
+    assert.equal(cRes.matchCount, 2);
+    assert.deepEqual(
+      cRes.matches.map((m) => m.relPath),
+      ['src/can_ip.c', 'src/can_ip.h']
+    );
+
+    const pyRes = sliceSymbol(dir, 'get_user_by_id');
+    assert.equal(pyRes.found, true);
+    assert.equal(pyRes.prefilterMiss, 0);
+    assert.equal(pyRes.matches[0].relPath, 'src/users.py');
+
+    const pyInit = sliceSymbol(dir, 'UserRepo.__init__');
+    assert.equal(pyInit.found, true);
+    assert.equal(pyInit.prefilterMiss, 0);
+    assert.equal(pyInit.matches[0].relPath, 'src/users.py');
+
+    const pyPriv = sliceSymbol(dir, '_internal_helper_fn_');
+    assert.equal(pyPriv.found, true);
+    assert.equal(pyPriv.prefilterMiss, 0);
+    assert.equal(pyPriv.matches[0].relPath, 'src/users.py');
+
+    const rsRes = sliceSymbol(dir, 'parse_json_file');
+    assert.equal(rsRes.found, true);
+    assert.equal(rsRes.prefilterMiss, 0);
+    assert.equal(rsRes.matches[0].relPath, 'src/parser.rs');
+
+    const cppRes = sliceSymbol(dir, 'Worker::do_something_fast');
+    assert.equal(cppRes.found, true);
+    assert.equal(cppRes.prefilterMiss, 0);
+    assert.equal(cppRes.matches[0].relPath, 'src/worker.cpp');
+
+    const jsRes = sliceSymbol(dir, 'run_batch_sync_job');
+    assert.equal(jsRes.found, true);
+    assert.equal(jsRes.prefilterMiss, 0);
+    assert.equal(jsRes.matches[0].relPath, 'src/const.js');
+
+    const mdCodeHeading = sliceSymbol(dir, 'How parse_json_file works');
+    assert.equal(mdCodeHeading.found, true);
+    assert.equal(mdCodeHeading.prefilterMiss, 0);
+    assert.equal(mdCodeHeading.matches[0].relPath, 'docs/guide.md');
+
+    // Pass 2 exact-hit rescue: escaped Markdown heading `foo\_bar\_baz` & `__bold__` -> `## bold`
+    const mdEscaped = sliceSymbol(dir, 'foo_bar_baz');
+    assert.equal(mdEscaped.found, true);
+    assert.equal(mdEscaped.prefilterMiss, 1);
+    assert.equal(mdEscaped.matches[0].relPath, 'docs/guide.md');
+
+    const mdBoldQuery = sliceSymbol(dir, '__bold__');
+    assert.equal(mdBoldQuery.found, true);
+    assert.equal(mdBoldQuery.prefilterMiss, 1);
+    assert.equal(mdBoldQuery.matches[0].relPath, 'docs/guide.md');
+  });
+});
