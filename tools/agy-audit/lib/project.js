@@ -275,6 +275,71 @@ function collectMcpServersFromFile(filePath, scope, displaySource, outList) {
   }
 }
 
+function collectAgentFilesInDir(agentsDir) {
+  const results = [];
+  if (!agentsDir) return results;
+  try {
+    if (!fs.existsSync(agentsDir) || !fs.statSync(agentsDir).isDirectory()) return results;
+  } catch (_) {
+    return results;
+  }
+
+  let entries;
+  try {
+    entries = fs.readdirSync(agentsDir, { withFileTypes: true });
+  } catch (_) {
+    return results;
+  }
+
+  const seenFullPaths = new Set();
+  for (const entry of entries) {
+    const entryPath = path.resolve(agentsDir, entry.name);
+    let stat;
+    try {
+      stat = fs.statSync(entryPath);
+    } catch (_) {
+      continue;
+    }
+
+    if (stat.isFile() && entry.name.toLowerCase().endsWith('.md')) {
+      if (seenFullPaths.has(entryPath)) continue;
+      seenFullPaths.add(entryPath);
+      results.push({
+        fullPath: entryPath,
+        defaultName: path.basename(entry.name, path.extname(entry.name)),
+        displayRel: entry.name
+      });
+    } else if (stat.isDirectory()) {
+      // 官方支持两种自定义 Agent 布局: agents/<name>.md 与 agents/<name>/agent.md
+      let subEntries;
+      try {
+        subEntries = fs.readdirSync(entryPath, { withFileTypes: true });
+      } catch (_) {
+        continue;
+      }
+      for (const sub of subEntries) {
+        if (sub.name.toLowerCase() !== 'agent.md') continue;
+        const subFullPath = path.resolve(entryPath, sub.name);
+        try {
+          if (!fs.statSync(subFullPath).isFile()) continue;
+        } catch (_) {
+          continue;
+        }
+        if (seenFullPaths.has(subFullPath)) break;
+        seenFullPaths.add(subFullPath);
+        results.push({
+          fullPath: subFullPath,
+          defaultName: entry.name,
+          displayRel: `${entry.name}/${sub.name}`
+        });
+        break;
+      }
+    }
+  }
+
+  return results;
+}
+
 function auditMcpAndTools(rootDir, options = {}) {
   const homeDir = options.homeDir ? path.resolve(options.homeDir) : os.homedir();
   const mcpServers = [];
@@ -288,7 +353,7 @@ function auditMcpAndTools(rootDir, options = {}) {
     mcpServers
   );
 
-  // 2. Global enabled plugins ~/.gemini/config/plugins/*/mcp_config.json & agents/*.md
+  // 2. Global enabled plugins ~/.gemini/config/plugins/*/mcp_config.json & agents/
   const globalConfig = readJsonSafe(path.join(homeDir, '.gemini', 'config', 'config.json')) || {};
   const pluginStateMap = (globalConfig.plugins && typeof globalConfig.plugins === 'object')
     ? globalConfig.plugins
@@ -319,36 +384,42 @@ function auditMcpAndTools(rootDir, options = {}) {
       );
 
       const pAgentsDir = path.join(pDir, 'agents');
-      try {
-        if (fs.existsSync(pAgentsDir) && fs.statSync(pAgentsDir).isDirectory()) {
-          for (const aEntry of fs.readdirSync(pAgentsDir, { withFileTypes: true })) {
-            if (!aEntry.name.toLowerCase().endsWith('.md')) continue;
-            const fullPath = path.resolve(pAgentsDir, aEntry.name);
-            try {
-              if (!fs.statSync(fullPath).isFile()) continue;
-            } catch (_) {
-              continue;
-            }
-            let frontmatter = {};
-            try {
-              ({ frontmatter } = parseAgentMarkdown(fullPath));
-            } catch (_) {
-              frontmatter = {};
-            }
-            const agentName = frontmatter.name || path.basename(aEntry.name, '.md');
-            pluginAgents.push({
-              name: agentName,
-              pluginName: entry.name,
-              scope: 'plugin',
-              path: `~/.gemini/config/plugins/${entry.name}/agents/${aEntry.name}`,
-              inheritMcp: frontmatter.inheritMcp === false ? false : true
-            });
-          }
+      for (const item of collectAgentFilesInDir(pAgentsDir)) {
+        let frontmatter = {};
+        try {
+          ({ frontmatter } = parseAgentMarkdown(item.fullPath));
+        } catch (_) {
+          frontmatter = {};
         }
-      } catch (_) {
-        // Ignore unreadable plugin agents directory
+        const agentName = frontmatter.name || item.defaultName;
+        pluginAgents.push({
+          name: agentName,
+          pluginName: entry.name,
+          scope: 'plugin',
+          path: `~/.gemini/config/plugins/${entry.name}/agents/${item.displayRel}`,
+          inheritMcp: frontmatter.inheritMcp === false ? false : true
+        });
       }
     }
+  }
+
+  // 2b. Personal global custom agents ~/.gemini/config/agents/<name>.md or <name>/agent.md
+  const globalAgents = [];
+  const globalAgentsDir = path.join(homeDir, '.gemini', 'config', 'agents');
+  for (const item of collectAgentFilesInDir(globalAgentsDir)) {
+    let frontmatter = {};
+    try {
+      ({ frontmatter } = parseAgentMarkdown(item.fullPath));
+    } catch (_) {
+      frontmatter = {};
+    }
+    const agentName = frontmatter.name || item.defaultName;
+    globalAgents.push({
+      name: agentName,
+      scope: 'global',
+      path: `~/.gemini/config/agents/${item.displayRel}`,
+      inheritMcp: frontmatter.inheritMcp === false ? false : true
+    });
   }
 
   // 3. Workspace MCP configs (.mcp.json, .agents/.agent/_agents/_agent mcp_config.json & workspace plugins, plugin root)
@@ -366,8 +437,20 @@ function auditMcpAndTools(rootDir, options = {}) {
     const wsPluginsDir = path.join(cfgDir, 'plugins');
     if (fs.existsSync(wsPluginsDir) && fs.statSync(wsPluginsDir).isDirectory()) {
       for (const pEntry of fs.readdirSync(wsPluginsDir, { withFileTypes: true })) {
-        if (!pEntry.isDirectory()) continue;
+        if (!pEntry.isDirectory() && !pEntry.isSymbolicLink()) continue;
         const pRoot = path.join(wsPluginsDir, pEntry.name);
+        try {
+          if (!fs.statSync(pRoot).isDirectory()) continue;
+        } catch (_) {
+          continue;
+        }
+        const manifest = readJsonSafe(path.join(pRoot, 'plugin.json'));
+        const userOverride = pluginStateMap[pEntry.name];
+        const isEnabled = userOverride && typeof userOverride.enabled === 'boolean'
+          ? userOverride.enabled
+          : !(manifest && manifest.disabled === true);
+        if (!isEnabled) continue;
+
         workspaceMcpCandidates.push({
           p: path.join(pRoot, 'mcp_config.json'),
           label: `${cfgName}/plugins/${pEntry.name}/mcp_config.json`,
@@ -389,21 +472,18 @@ function auditMcpAndTools(rootDir, options = {}) {
   const defaultToolAndMcpPerStep = DEFAULT_BUILTIN_TOOLS_EST_TOKENS + activeMcpEstTokensPerStep;
   const est30StepSnowballTokens = defaultToolAndMcpPerStep * 30;
 
-  // 4. Scan project agent definitions (.agents/.agent/_agents/_agent/agents/*.md and plugin agents/*.md)
+  // 4. Scan project agent definitions (.agents/.agent/_agents/_agent/agents/ and workspace plugin agents/)
 
   const agents = [];
   const seenAgentPaths = new Set();
   for (const aDir of agentDirs) {
-    if (!fs.existsSync(aDir) || !fs.statSync(aDir).isDirectory()) continue;
-    for (const entry of fs.readdirSync(aDir, { withFileTypes: true })) {
-      if (!entry.isFile() || !entry.name.toLowerCase().endsWith('.md')) continue;
-      const fullPath = path.resolve(aDir, entry.name);
-      if (seenAgentPaths.has(fullPath)) continue;
-      seenAgentPaths.add(fullPath);
+    for (const item of collectAgentFilesInDir(aDir)) {
+      if (seenAgentPaths.has(item.fullPath)) continue;
+      seenAgentPaths.add(item.fullPath);
 
-      const { frontmatter, bodyText } = parseAgentMarkdown(fullPath);
-      const relPath = path.relative(rootDir, fullPath).replace(/\\/g, '/');
-      const agentName = frontmatter.name || path.basename(entry.name, '.md');
+      const { frontmatter, bodyText } = parseAgentMarkdown(item.fullPath);
+      const relPath = path.relative(rootDir, item.fullPath).replace(/\\/g, '/');
+      const agentName = frontmatter.name || item.defaultName;
       const inheritMcp = frontmatter.inheritMcp === false ? false : true;
       const isMainAgent = frontmatter.mainAgent !== false;
       const hasExplicitTools = Array.isArray(frontmatter.tools);
@@ -443,7 +523,7 @@ function auditMcpAndTools(rootDir, options = {}) {
     scope: 'project',
     inheritMcp: a.inheritMcp
   }));
-  const totalDetected = projectAgents.length + pluginAgents.length;
+  const totalDetected = projectAgents.length + globalAgents.length + pluginAgents.length;
   const hasRisk = totalDetected > 0 && isAffectedVersion !== false;
   let severity = 'none';
   if (hasRisk) {
@@ -461,6 +541,7 @@ function auditMcpAndTools(rootDir, options = {}) {
     agyVersion,
     isAffectedVersion,
     projectAgents,
+    globalAgents,
     pluginAgents,
     totalDetected,
     hasRisk,
@@ -472,6 +553,7 @@ function auditMcpAndTools(rootDir, options = {}) {
   if (customAgentBillingRisk.hasRisk) {
     const detectedLabels = [
       ...projectAgents.map(a => `${a.name} (${a.relPath})`),
+      ...globalAgents.map(a => `${a.name} (${a.path})`),
       ...pluginAgents.map(a => `${a.name} (插件 ${a.pluginName})`)
     ];
     const hasLegacyToklessPluginAgents = pluginAgents.some(
@@ -486,7 +568,11 @@ function auditMcpAndTools(rootDir, options = {}) {
     }
     if (projectAgents.length > 0) {
       fixParts.push('项目自定义 Agent 建议将指令迁入 `AGENTS.md` / `GEMINI.md` 或 `skills/`，停止传 `--agent` 并改用默认 Agent（1 倍原价）');
-    } else if (!hasLegacyToklessPluginAgents) {
+    }
+    if (globalAgents.length > 0) {
+      fixParts.push('全局自定义 Agent（`~/.gemini/config/agents/`）建议将指令迁入全局 `rules/` 或 `skills/`，停止传 `--agent` 并改用默认 Agent（1 倍原价）');
+    }
+    if (projectAgents.length === 0 && globalAgents.length === 0 && !hasLegacyToklessPluginAgents) {
       fixParts.push('请停用该插件自定义 Agent 并改用默认 Agent（1 倍原价）');
     }
     fixParts.push('闲置 MCP 可用 `agy mcp disable <serverName>` 临时关闭');
