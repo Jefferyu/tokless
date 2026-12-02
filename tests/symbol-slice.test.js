@@ -797,3 +797,119 @@ test('stripMarkdownDecorations & extractPrefilterNeedle: preserve snake_case, ca
     assert.equal(mdBoldQuery.matches[0].relPath, 'docs/guide.md');
   });
 });
+
+test('C typedef struct/union/enum tag slicing: supports tag lookup, keeps alias tier higher than tag, and preserves plain struct & forward typedef', () => {
+  const headerCode = [
+    'typedef struct Can_Config_s {',
+    '    unsigned int baudrate;',
+    '    unsigned char channel;',
+    '} Can_ConfigType;',
+    '',
+    'typedef struct __attribute__((packed)) FrameTag {',
+    '    unsigned char len;',
+    '} FrameAlias;',
+    '',
+    'typedef enum Mode_e {',
+    '    MODE_A = 0,',
+    '    MODE_B = 1',
+    '} ModeType;',
+    '',
+    'typedef union Packet_u {',
+    '    int raw;',
+    '    float val;',
+    '} PacketType;',
+    '',
+    'typedef struct FwdOnlyTag FwdOnlyAlias;',
+    '',
+    'struct PlainStruct {',
+    '    int field;',
+    '};',
+    '',
+    '// Collision case: SharedSym is a tag on one typedef and primary alias on another',
+    'typedef struct SharedSym {',
+    '    int fromTag;',
+    '} OtherAlias;',
+    '',
+    'typedef struct UniqueTag {',
+    '    int fromAlias;',
+    '} SharedSym;',
+    '',
+  ].join('\n');
+
+  // 1. Single-file lookup by both alias and tag (including attribute-annotated struct, enum, union)
+  const byAlias = sliceSymbolFromText(headerCode, '.h', 'Can_ConfigType', { fileLabel: 'can.h' });
+  assert.equal(byAlias.found, true);
+  assert.equal(byAlias.matches.length, 1);
+  assert.equal(byAlias.matches[0].startLine, 1);
+  assert.equal(byAlias.matches[0].endLine, 4);
+
+  const byTag = sliceSymbolFromText(headerCode, '.h', 'Can_Config_s', { fileLabel: 'can.h' });
+  assert.equal(byTag.found, true);
+  assert.equal(byTag.matches.length, 1);
+  assert.equal(byTag.matches[0].name, 'Can_ConfigType');
+  assert.equal(byTag.matches[0].startLine, 1);
+  assert.equal(byTag.matches[0].endLine, 4);
+
+  const packedTag = sliceSymbolFromText(headerCode, '.h', 'FrameTag', { fileLabel: 'can.h' });
+  assert.equal(packedTag.found, true);
+  assert.equal(packedTag.matches[0].name, 'FrameAlias');
+
+  const enumTag = sliceSymbolFromText(headerCode, '.h', 'Mode_e', { fileLabel: 'can.h' });
+  assert.equal(enumTag.found, true);
+  assert.equal(enumTag.matches[0].name, 'ModeType');
+
+  const unionTag = sliceSymbolFromText(headerCode, '.h', 'Packet_u', { fileLabel: 'can.h' });
+  assert.equal(unionTag.found, true);
+  assert.equal(unionTag.matches[0].name, 'PacketType');
+
+  // 2. Primary alias (tier 1) takes precedence over secondary tag alias (tier 2)
+  const priority = sliceSymbolFromText(headerCode, '.h', 'SharedSym', { fileLabel: 'can.h' });
+  assert.equal(priority.found, true);
+  assert.equal(priority.matches.length, 1);
+  assert.equal(priority.matches[0].name, 'SharedSym');
+  assert.ok(priority.matches[0].content.includes('fromAlias'));
+
+  // 3. Plain struct remains intact and blockless forward typedef does not hijack tag lookup
+  const plainRes = sliceSymbolFromText(headerCode, '.h', 'PlainStruct', { fileLabel: 'can.h' });
+  assert.equal(plainRes.found, true);
+  assert.equal(plainRes.matches[0].kind, 'struct');
+
+  const fwdAliasRes = sliceSymbolFromText(headerCode, '.h', 'FwdOnlyAlias', { fileLabel: 'can.h' });
+  assert.equal(fwdAliasRes.found, true);
+  const fwdTagRes = sliceSymbolFromText(headerCode, '.h', 'FwdOnlyTag', { fileLabel: 'can.h' });
+  assert.equal(fwdTagRes.found, false);
+
+  // 4. Cross-directory lookup by typedef tag and tier priority across files
+  withTempDir('tokless-c-tag-dir-', (dir) => {
+    writeTree(dir, {
+      'inc/frame.h': [
+        'typedef struct FrameTag {',
+        '    unsigned char len;',
+        '} FrameAlias;',
+        '',
+        'typedef struct SharedSym {',
+        '    int fromTag;',
+        '} OtherAlias;',
+        '',
+      ].join('\n'),
+      'inc/primary.h': [
+        'typedef struct UniqueTag {',
+        '    int fromPrimaryAlias;',
+        '} SharedSym;',
+        '',
+      ].join('\n'),
+    });
+
+    const dirTag = sliceSymbol(dir, 'FrameTag');
+    assert.equal(dirTag.found, true);
+    assert.equal(dirTag.matchTier, 2);
+    assert.equal(dirTag.matches[0].relPath, 'inc/frame.h');
+    assert.equal(dirTag.matches[0].name, 'FrameAlias');
+
+    const dirPriority = sliceSymbol(dir, 'SharedSym');
+    assert.equal(dirPriority.found, true);
+    assert.equal(dirPriority.matchTier, 1);
+    assert.equal(dirPriority.matchCount, 1);
+    assert.equal(dirPriority.matches[0].relPath, 'inc/primary.h');
+  });
+});
