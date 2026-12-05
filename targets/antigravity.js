@@ -12,10 +12,22 @@ const {
   resolvePackageVersion,
 } = require('./shared');
 
-const PLUGIN_NAME = 'agy-tokless';
+const PLUGIN_NAME = 'tokless';
+const LEGACY_PLUGIN_NAME = 'agy-tokless';
 const ROOT_FILES = ['plugin.json', 'hooks.json', 'package.json', 'index.js', 'README.md', 'LICENSE'];
 // 陷阱: 不挂载 agents/，避免触发 Antigravity CLI >= 1.5.17 自定义 Agent 4 倍扣额计费 (#1890)
 const LINK_DIRS = ['rules', 'skills', 'scripts', 'tools', 'lib'];
+
+function pathExistsOrSymlink(targetPath) {
+  if (fs.existsSync(targetPath)) return true;
+  try {
+    fs.lstatSync(targetPath);
+    return true;
+  } catch (err) {
+    if (err.code === 'ENOENT' || err.code === 'ENOTDIR') return false;
+    throw err;
+  }
+}
 
 function installHooksJson(srcFile, destFile) {
   try {
@@ -62,19 +74,17 @@ function install(options = {}) {
 
   const pluginsBaseDir = path.join(homeDir, '.gemini', 'config', 'plugins');
   const targetDir = path.join(pluginsBaseDir, PLUGIN_NAME);
+  const legacyDir = path.join(pluginsBaseDir, LEGACY_PLUGIN_NAME);
   fs.mkdirSync(pluginsBaseDir, { recursive: true });
 
-  const staleAgentsPath = path.join(targetDir, 'agents');
-  let cleanedStaleAgents = fs.existsSync(staleAgentsPath);
-  if (!cleanedStaleAgents) {
-    try {
-      fs.lstatSync(staleAgentsPath);
-      cleanedStaleAgents = true;
-    } catch (err) {
-      if (err.code !== 'ENOENT' && err.code !== 'ENOTDIR') throw err;
-    }
-  }
+  const cleanedStaleAgents =
+    pathExistsOrSymlink(path.join(targetDir, 'agents')) ||
+    pathExistsOrSymlink(path.join(legacyDir, 'agents'));
+  const cleanedLegacyDir = pathExistsOrSymlink(legacyDir);
 
+  if (cleanedLegacyDir) {
+    removePathSafe(legacyDir);
+  }
   removePathSafe(targetDir);
   // 陷阱: Antigravity Go 插件扫描器 os.ReadDir 会跳过根目录软链/Junction，根级必须用真实目录
   fs.mkdirSync(targetDir, { recursive: true });
@@ -123,6 +133,11 @@ function install(options = {}) {
         .map(([k, v]) => `${k}[${v}]`)
         .join(', ')}`
     );
+    if (cleanedLegacyDir) {
+      console.log(
+        `   旧目录迁移 : 已自动清理旧版目录 ${legacyDir}（已统一迁移至 ${targetDir}，避免重复加载规则）`
+      );
+    }
     if (cleanedStaleAgents) {
       console.log(
         '   自定义角色 : 已自动清理旧版内置 agents/ 目录（避开 Antigravity CLI >= 1.5.17 自定义 Agent 4 倍扣额坑，详见 #1890）；建议坚持使用默认 Agent + agy mcp disable <name> 关闲置 MCP'
@@ -142,41 +157,45 @@ function install(options = {}) {
     withGuard,
     dirModes,
     cleanedStaleAgents,
+    cleanedLegacyDir,
   };
 }
 
 function uninstall(options = {}) {
   const homeDir = resolveHomeDir(options);
-  const targetDir = path.join(homeDir, '.gemini', 'config', 'plugins', PLUGIN_NAME);
-  let existed = fs.existsSync(targetDir);
-  if (!existed) {
-    try {
-      fs.lstatSync(targetDir);
-      existed = true;
-    } catch (err) {
-      if (err.code !== 'ENOENT') throw err;
-    }
-  }
+  const pluginsBaseDir = path.join(homeDir, '.gemini', 'config', 'plugins');
+  const targetDir = path.join(pluginsBaseDir, PLUGIN_NAME);
+  const legacyDir = path.join(pluginsBaseDir, LEGACY_PLUGIN_NAME);
+  const existed = pathExistsOrSymlink(targetDir);
+  const legacyExisted = pathExistsOrSymlink(legacyDir);
 
-  if (!existed) {
+  if (!existed && !legacyExisted) {
     if (!options.silent) {
       console.log(`[tokless:antigravity] 未检测到已安装的 ${PLUGIN_NAME}（${targetDir} 不存在）。`);
     }
-    return { target: 'antigravity', targetDir, removed: false };
+    return { target: 'antigravity', targetDir, removed: false, cleanedLegacyDir: false };
   }
 
-  removePathSafe(targetDir);
+  if (existed) removePathSafe(targetDir);
+  if (legacyExisted) removePathSafe(legacyDir);
   if (!options.silent) {
-    console.log(`[tokless:antigravity] 已卸载 ${PLUGIN_NAME}（已清理 ${targetDir}）。`);
+    if (existed && legacyExisted) {
+      console.log(`[tokless:antigravity] 已卸载 ${PLUGIN_NAME}（已清理 ${targetDir} 及旧版目录 ${legacyDir}）。`);
+    } else if (existed) {
+      console.log(`[tokless:antigravity] 已卸载 ${PLUGIN_NAME}（已清理 ${targetDir}）。`);
+    } else {
+      console.log(`[tokless:antigravity] 已卸载旧版 ${LEGACY_PLUGIN_NAME}（已清理 ${legacyDir}）。`);
+    }
   }
-  return { target: 'antigravity', targetDir, removed: true };
+  return { target: 'antigravity', targetDir, removed: true, cleanedLegacyDir: legacyExisted };
 }
 
 module.exports = {
   id: 'antigravity',
   aliases: ['agy', 'antigravity'],
-  label: 'Antigravity (~/.gemini/config/plugins/agy-tokless)',
+  label: 'Antigravity (~/.gemini/config/plugins/tokless)',
   PLUGIN_NAME,
+  LEGACY_PLUGIN_NAME,
   installHooksJson,
   detect,
   install,

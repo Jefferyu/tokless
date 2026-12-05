@@ -35,7 +35,7 @@ $$\text{累计 Cache Read} \approx \text{平均上下文水位} \times \text{模
 ### 1. 已内置一键挂载的三大工具（`npx tokless@latest install`）
 
 - **Google Antigravity**（`--target agy`）：
-  - **安装位置**：`~/.gemini/config/plugins/agy-tokless/`（挂载 `plugin.json`、`rules/AGENTS.md`、`skills/`；加 `--with-guard` 时额外生成 `hooks.json`）。为避开 Antigravity CLI `>= 1.5.17` 自定义 Agent 4 倍扣额（见 [antigravity-cli#1890](https://github.com/google-antigravity/antigravity-cli/issues/1890)），安装器默认不再挂载 `agents/`，且重装/升级时会自动清理老版本遗留的 `agents/` 目录。
+  - **安装位置**：`~/.gemini/config/plugins/tokless/`（挂载 `plugin.json`、`rules/AGENTS.md`、`skills/`；加 `--with-guard` 时额外生成 `hooks.json`；重装/升级时自动清理旧版 `~/.gemini/config/plugins/agy-tokless/` 目录）。为避开 Antigravity CLI `>= 1.5.17` 自定义 Agent 4 倍扣额（见 [antigravity-cli#1890](https://github.com/google-antigravity/antigravity-cli/issues/1890)），安装器默认不再挂载 `agents/`，且重装/升级时会自动清理老版本遗留的 `agents/` 目录。
   - **日常使用**：直接在默认 Agent（1x 原价）下新开对话即自动生效——探索大文件时触发 `code-skeleton` 按行号精读或按符号切片；想省外部 MCP 底座税时，先跑 `npx tokless audit project .` 揪出闲置 MCP（同时排查本机 4x 雷区），再执行 `agy mcp disable <name>` 关闭（需要时用 `agy mcp enable <name>` 恢复）；查会话账单时运行 `npx tokless audit session latest`。
 - **Claude Code**（`--target claude`）：
   - **安装位置**：核心脚本存入 `~/.claude/tokless/`，技能写入 `~/.claude/skills/code-skeleton/SKILL.md`；加 `--with-guard` 时将 `Read` 盲读导航钩子无损合并进 `~/.claude/settings.json`（重跑默认安装会自动剥离旧钩子并保留原有配置）。

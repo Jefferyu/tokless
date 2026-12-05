@@ -22,7 +22,7 @@
 > **Antigravity CLI >= 1.5.17 计费避坑公告（自定义 Agent 4 倍扣额）**
 > - **4x 扣额雷区**：自 Antigravity CLI `1.5.17` 起，凡通过 `--agent`、`.agents/agents/*`、插件内置 `agents/*` 及其派生子智能体运行的自定义 Agent，均按 `custom_agent` 消耗 **4 倍额度**（社区实测每 1% 周额度等效从 `$6` 降至 `$1.5`）；Google 维护者 `@yaoshengzhe` 已在 [antigravity-cli#1890](https://github.com/google-antigravity/antigravity-cli/issues/1890) 确认该行为属预期设计，官方建议停用 `--agent`，改将规范写在 `AGENTS.md` / `GEMINI.md` 或 `skills/` 中。
 > - **`tokless` 核心能力 100% 安全（1x 原价）**：`skeleton`、`slice`、`audit`、`rules/AGENTS.md`、`skills/` 及可选 `read-guard` 全部在默认 Agent 下运行，保持 **1 倍原价**。
-> - **自动清理旧版 `agents/`**：新版 `npx tokless@latest install` 已默认停装 `agents/`；老版本用户只需重新跑一次 `npx tokless@latest install`（全局安装用户先执行 `npm i -g tokless@latest`），即会自动清理遗留的 `~/.gemini/config/plugins/agy-tokless/agents/` 目录。
+> - **自动清理旧版目录与 `agents/`**：新版 `npx tokless@latest install` 已将 Antigravity 插件目录统一为 `~/.gemini/config/plugins/tokless/` 且默认停装 `agents/`；老版本用户只需重新跑一次 `npx tokless@latest install`（全局安装用户先执行 `npm i -g tokless@latest`），即会自动清理旧版 `~/.gemini/config/plugins/agy-tokless/` 及遗留的 `agents/` 目录。
 > - **1x 原价降 MCP 底座税做法**：坚持用默认 Agent，先运行 `tokless audit project` 揪出闲置 MCP，再执行 `agy mcp disable <name>` 直接关掉（要用时再 `agy mcp enable <name>`）。
 
 ---

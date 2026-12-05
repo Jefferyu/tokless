@@ -26,7 +26,7 @@ Install Options:
   --copy         Copy files instead of linking (auto-enabled in _npx / node_modules)
 
 Targets:
-  agy      Antigravity (~/.gemini/config/plugins/agy-tokless)
+  agy      Antigravity (~/.gemini/config/plugins/tokless)
   claude   Claude Code (~/.claude/tokless + skills; optional settings.json PreToolUse Read hook via --with-guard)
   codex    Codex CLI (~/.codex/skills/code-skeleton)
   all      Install/uninstall across all supported targets
