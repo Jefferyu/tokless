@@ -33,7 +33,14 @@ node "$HOME/.gemini/config/plugins/tokless/tools/repo-skeleton/cli.js" <文件�
 
 ### Windows (PowerShell)
 
+> 提示：若在 PowerShell 中调用全局 `tokless` 遇到 `tokless.ps1` `UnauthorizedAccess` 执行策略拦截，直接改用 `tokless.cmd` 或下方 `node` 绝对路径即可。
+
 ```powershell
+# 全局已安装时首选 tokless.cmd（绕开 PowerShell .ps1 执行策略限制）
+tokless.cmd skeleton <目录或文件> [--depth 2]
+tokless.cmd slice <文件或目录>#<符号> -n
+
+# 未全局安装或直接通过插件脚本调用
 node "$env:USERPROFILE\.gemini\config\plugins\tokless\tools\repo-skeleton\cli.js" <目录或文件> [--depth 2]
 node "$env:USERPROFILE\.gemini\config\plugins\tokless\tools\repo-skeleton\cli.js" <文件或目录> --symbol "<Class.method 或章节标题>" --line-numbers
 ```

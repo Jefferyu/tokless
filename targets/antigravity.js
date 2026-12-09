@@ -147,6 +147,11 @@ function install(options = {}) {
         '   自定义角色 : 默认不挂载 agents/（防 Antigravity >= 1.5.17 自定义 Agent 4x 扣额）'
       );
     }
+    if (process.platform === 'win32') {
+      console.log(
+        '   Windows提示: 若 PowerShell 拦截 tokless.ps1，可改用 tokless.cmd 或执行 Set-ExecutionPolicy -Scope CurrentUser RemoteSigned'
+      );
+    }
   }
 
   return {

@@ -29,6 +29,8 @@ node "$HOME/.gemini/config/plugins/tokless/tools/agy-audit/cli.js" project <项�
 
 ### Windows (PowerShell)
 
+> 提示：全局已安装时若 PowerShell 拦截 `tokless.ps1`（`UnauthorizedAccess`），直接改用 `tokless.cmd audit ...` 或下方 `node` 绝对路径即可。
+
 ```powershell
 # 0. 列出最近 agy CLI 会话
 node "$env:USERPROFILE\.gemini\config\plugins\tokless\tools\agy-audit\cli.js" list --source cli
