@@ -519,6 +519,21 @@ function formatProjectMarkdown(report) {
   }
 
   if (mcpAndToolTax) {
+    const lazyMcpStep = mcpAndToolTax.activeMcpLazyEstTokensPerStep ?? 0;
+    const lazyIndexStep = mcpAndToolTax.activeMcpLazyIndexTokensPerStep ?? 0;
+    const lazySharedStep = mcpAndToolTax.lazySharedOverheadEstTokensPerStep ?? 0;
+    const eagerMcpStep =
+      mcpAndToolTax.activeMcpEagerEstTokensPerStep ?? mcpAndToolTax.activeMcpEstTokensPerStep ?? 0;
+    const cachedMcpCount = mcpAndToolTax.cachedMcpCount ?? 0;
+    const defaultLazyStep =
+      mcpAndToolTax.defaultSessionLazyEstTokensPerStep ??
+      (mcpAndToolTax.builtinDefaultToolsEstTokensPerStep + lazyMcpStep);
+    const defaultLazy30 =
+      mcpAndToolTax.est30StepLazySnowballTokens ?? defaultLazyStep * 30;
+    const cacheTag = mcpAndToolTax.enabledMcpCount > 0
+      ? `（命中本机 schema 缓存 ${cachedMcpCount}/${mcpAndToolTax.enabledMcpCount} 个）`
+      : '';
+
     lines.push(`### 🔌 MCP 与工具底座空载税估算`);
     lines.push('');
     lines.push(`| 底座构成项 | 数量 / 状态 | 单步固定底座估算 | 30 步会话累计滚雪球 | 说明 |`);
@@ -527,26 +542,37 @@ function formatProjectMarkdown(report) {
       `| **默认全量内置工具** | 全量工具集 | ~**${fmtNum(mcpAndToolTax.builtinDefaultToolsEstTokensPerStep)}** Token/步 | ~${fmtNum(mcpAndToolTax.builtinDefaultToolsEstTokensPerStep * 30)} | 默认 Agent 内置工具 Schema 基线 |`
     );
     lines.push(
-      `| **活跃 MCP Servers** | 启用 **${mcpAndToolTax.enabledMcpCount}** / 共 ${mcpAndToolTax.totalMcpCount} 个 | ~**${fmtNum(mcpAndToolTax.activeMcpEstTokensPerStep)}** Token/步 | ~${fmtNum(mcpAndToolTax.activeMcpEstTokensPerStep * 30)} | 全局 \`~/.gemini/config/mcp_config.json\` 及插件/工作区 |`
+      `| **活跃 MCP (Lazy 列表税)** | 启用 **${mcpAndToolTax.enabledMcpCount}** / 共 ${mcpAndToolTax.totalMcpCount} 个 | ~**${fmtNum(lazyMcpStep)}** Token/步 | ~${fmtNum(lazyMcpStep * 30)} | 工具名列表 ~${fmtNum(lazyIndexStep)} + 一次性桥接共享 ~${fmtNum(lazySharedStep)}（Antigravity 默认 Lazy 常态） |`
     );
     lines.push(
-      `| **默认会话合计空载税** | 默认 Agent (1x 原价) | **~${fmtNum(mcpAndToolTax.defaultSessionEstTokensPerStep)}** Token/步 | **~${fmtNum(mcpAndToolTax.est30StepSnowballTokens)}** | 尚未发任何业务代码前每步必背的工具底座（闲置 MCP 可用 \`agy mcp disable <name>\` 关闭） |`
+      `| **活跃 MCP (Eager 全量上界)** | 启用 **${mcpAndToolTax.enabledMcpCount}** / 共 ${mcpAndToolTax.totalMcpCount} 个 | ~**${fmtNum(eagerMcpStep)}** Token/步 | ~${fmtNum(eagerMcpStep * 30)} | 若全部切入 Eager 模式的全量 Schema 上界${cacheTag} |`
+    );
+    lines.push(
+      `| **默认会话合计空载税** | 默认 Agent (1x 原价) | Lazy **~${fmtNum(defaultLazyStep)}** / Eager **~${fmtNum(mcpAndToolTax.defaultSessionEstTokensPerStep)}** Token/步 | Lazy ~${fmtNum(defaultLazy30)} / Eager ~${fmtNum(mcpAndToolTax.est30StepSnowballTokens)} | 尚未发任何业务代码前每步必背的工具底座（闲置 MCP 可用 \`agy mcp disable <name>\` 关闭） |`
     );
     lines.push('');
 
     if (mcpAndToolTax.mcpServers.length > 0) {
       lines.push(`#### 已发现的 MCP Server 清单`);
       lines.push('');
-      lines.push(`| Server 名称 | 来源范围 | 传输方式 | 状态 | 单步开销估算 |`);
-      lines.push(`| :--- | :--- | :--- | :--- | :--- |`);
+      lines.push(`| Server 名称 | 来源范围 | 传输方式 | 状态 | 估算依据 / 工具数 | Lazy 列表税 | Eager 全量上界 |`);
+      lines.push(`| :--- | :--- | :--- | :--- | :--- | :--- | :--- |`);
       for (const s of mcpAndToolTax.mcpServers) {
         const stateLabel = s.enabled ? '🟢 已启用' : '⚪ 已禁用';
+        const displayName = s.pluginName
+          ? `\`${escapePipe(s.name)}\` (\`${escapePipe(s.pluginName)}\`)`
+          : `\`${escapePipe(s.name)}\``;
+        const basisLabel = s.estimateBasis === 'cached_schema'
+          ? `${s.cachedToolCount} 工具 (\`${escapePipe(s.cacheDirName)}\`, ${fmtBytes(s.cachedSchemaBytes || 0)})`
+          : `启发式 (${s.tier})`;
+        const lazyVal = s.lazyEstTokensPerStep ?? 0;
+        const eagerVal = s.eagerEstTokensPerStep ?? s.estTokensPerStep ?? 0;
         lines.push(
-          `| \`${escapePipe(s.name)}\` | \`${escapePipe(s.source)}\` | \`${s.transport}\` | ${stateLabel} | ~${fmtNum(s.estTokensPerStep)} Token |`
+          `| ${displayName} | \`${escapePipe(s.source)}\` | \`${s.transport}\` | ${stateLabel} | ${basisLabel} | ~${fmtNum(lazyVal)} Token | ~${fmtNum(eagerVal)} Token |`
         );
       }
       lines.push('');
-      lines.push(`> *注：静态配置按全量 Eager Schema 上界估算；若宿主（如 Antigravity CLI）按 Lazy 懒加载挂载，单服务仅占工具名目录 + 一次性 MCP 共享桥接底座（不含配套 Skill 描述），实际开销请以 \`session\` 审计为准。*`);
+      lines.push(`> *注：**Lazy 列表税**按每服务工具名目录估算（合计另含一次性 ~${fmtNum(lazySharedStep || 320)} Token 共享桥接底座，不随服务数翻倍）；**Eager 全量上界**优先读取本机 \`<appDataDir>/mcp/<cacheDir>/*.json\` 真实 Schema 字节数（插件自动映射 \`<plugin>_<server>\`），缺失缓存时退回启发式常数（heavy 3,000 / standard 1,500）。实际会话挂载情况请以 \`session\` 审计为准。*`);
       lines.push('');
     }
 

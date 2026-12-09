@@ -4,7 +4,8 @@ const { spawnSync } = require('child_process');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { estimateTokens } = require('./analyzer');
+const { estimateTokens, estimateLazyServerIndexTokens } = require('./analyzer');
+const { isSafeSingleDirName } = require('./paths');
 
 const CONFIG_DIR_NAMES = ['.agents', '.agent', '_agents', '_agent'];
 const CUSTOM_AGENT_4X_THRESHOLD_VERSION = '1.5.17';
@@ -119,6 +120,10 @@ const DEFAULT_BUILTIN_TOOLS_EST_TOKENS = 4200;
 const DEFAULT_SUBAGENT_READONLY_EST_TOKENS = 900;
 const HEAVY_MCP_EST_TOKENS = 3000;
 const STANDARD_MCP_EST_TOKENS = 1500;
+const HEAVY_MCP_LAZY_EST_TOKENS = 110;
+const STANDARD_MCP_LAZY_EST_TOKENS = 50;
+const MCP_LAZY_SHARED_OVERHEAD_EST_TOKENS = 320; // <mcp_servers> preamble (~80) + 3 bridge tools (~240)
+const MCP_CACHE_PRODUCT_DIRS = ['antigravity-cli', 'antigravity', 'antigravity-ide'];
 const HEAVY_MCP_NAME_RE = /chrome|devtools|playwright|puppeteer|browser|github|gitlab|atlassian|jira|confluence|linear|figma|notion|supabase|postgres|mysql|sqlite|databricks|looker/i;
 
 const KNOWN_TOOL_EST_TOKENS = {
@@ -245,13 +250,147 @@ function estimateToolsSchemaTokens(toolsField, isMainAgent) {
   return isMainAgent ? DEFAULT_BUILTIN_TOOLS_EST_TOKENS : DEFAULT_SUBAGENT_READONLY_EST_TOKENS;
 }
 
-function collectMcpServersFromFile(filePath, scope, displaySource, outList) {
+function resolveMcpCacheRoots(homeDir, options = {}) {
+  const roots = [];
+  const seen = new Set();
+  const pushRoot = (dir) => {
+    if (!dir) return;
+    const resolved = path.resolve(dir);
+    const key = process.platform === 'win32' ? resolved.toLowerCase() : resolved;
+    if (seen.has(key)) return;
+    seen.add(key);
+    try {
+      if (fs.existsSync(resolved) && fs.statSync(resolved).isDirectory()) {
+        roots.push(resolved);
+      }
+    } catch (_) {
+      // Ignore inaccessible cache dirs
+    }
+  };
+
+  if (options.dataDir) {
+    pushRoot(path.join(String(options.dataDir), 'mcp'));
+  } else if (!options.homeDir && process.env.AGY_DATA_DIR) {
+    pushRoot(path.join(String(process.env.AGY_DATA_DIR), 'mcp'));
+  }
+
+  for (const dirName of MCP_CACHE_PRODUCT_DIRS) {
+    pushRoot(path.join(homeDir, '.gemini', dirName, 'mcp'));
+  }
+  return roots;
+}
+
+function readCachedMcpSchemaDir(cacheDirPath, cacheDirName) {
+  let entries;
+  try {
+    entries = fs.readdirSync(cacheDirPath, { withFileTypes: true });
+  } catch (_) {
+    return null;
+  }
+
+  const toolNames = [];
+  let schemaBytes = 0;
+  let schemaChars = 0;
+  let hasInstructions = false;
+  let instructionsBytes = 0;
+
+  for (const entry of entries) {
+    if (!entry.isFile()) continue;
+    const fullPath = path.join(cacheDirPath, entry.name);
+    if (entry.name.toLowerCase().endsWith('.json')) {
+      const toolName = entry.name.slice(0, -5);
+      if (!toolName) continue;
+      try {
+        const content = fs.readFileSync(fullPath, 'utf8');
+        schemaBytes += Buffer.byteLength(content, 'utf8');
+        schemaChars += content.length;
+        toolNames.push(toolName);
+      } catch (_) {
+        try {
+          const sz = fs.statSync(fullPath).size;
+          schemaBytes += sz;
+          schemaChars += sz;
+          toolNames.push(toolName);
+        } catch (__) {
+          // Skip unreadable schema file
+        }
+      }
+    } else if (entry.name.toLowerCase() === 'instructions.md') {
+      try {
+        instructionsBytes = fs.statSync(fullPath).size;
+        hasInstructions = true;
+      } catch (_) {
+        // Ignore stat error
+      }
+    }
+  }
+
+  if (toolNames.length === 0) {
+    return null;
+  }
+
+  toolNames.sort((a, b) => a.localeCompare(b));
+  return {
+    cacheDirName,
+    toolCount: toolNames.length,
+    toolNames,
+    schemaBytes,
+    schemaChars,
+    hasInstructions,
+    instructionsBytes,
+    lazyEstTokens: estimateLazyServerIndexTokens(toolNames),
+    eagerEstTokens: Math.max(1, estimateTokens(schemaChars)),
+  };
+}
+
+function lookupCachedMcpSchema(serverName, pluginPrefixes, cacheRoots) {
+  if (!Array.isArray(cacheRoots) || cacheRoots.length === 0) return null;
+
+  const candidates = [];
+  const seenCandidates = new Set();
+  const addCandidate = (dirName) => {
+    if (!dirName || !isSafeSingleDirName(dirName) || seenCandidates.has(dirName)) return;
+    seenCandidates.add(dirName);
+    candidates.push(dirName);
+  };
+
+  if (Array.isArray(pluginPrefixes)) {
+    for (const prefix of pluginPrefixes) {
+      if (prefix && typeof prefix === 'string') {
+        addCandidate(`${prefix}_${serverName}`);
+      }
+    }
+  }
+  addCandidate(serverName);
+
+  for (const candidate of candidates) {
+    for (const root of cacheRoots) {
+      const targetDir = path.join(root, candidate);
+      try {
+        if (!fs.existsSync(targetDir) || !fs.statSync(targetDir).isDirectory()) continue;
+      } catch (_) {
+        continue;
+      }
+      const info = readCachedMcpSchemaDir(targetDir, candidate);
+      if (info) return info;
+    }
+  }
+  return null;
+}
+
+function collectMcpServersFromFile(filePath, scope, displaySource, outList, extra = {}) {
   const parsed = readJsonSafe(filePath);
   if (!parsed || typeof parsed !== 'object') return;
   const serversMap = parsed.mcpServers && typeof parsed.mcpServers === 'object'
     ? parsed.mcpServers
     : null;
   if (!serversMap) return;
+
+  const pluginName = extra.pluginName || null;
+  const pluginPrefixes = Array.isArray(extra.pluginPrefixes)
+    ? extra.pluginPrefixes
+    : (pluginName ? [pluginName] : []);
+  const cacheRoots = Array.isArray(extra.cacheRoots) ? extra.cacheRoots : [];
 
   for (const [serverName, cfg] of Object.entries(serversMap)) {
     if (!cfg || typeof cfg !== 'object') continue;
@@ -261,16 +400,34 @@ function collectMcpServersFromFile(filePath, scope, displaySource, outList) {
       (typeof cfg.command === 'string' && HEAVY_MCP_NAME_RE.test(cfg.command)) ||
       (Array.isArray(cfg.args) && cfg.args.some(a => HEAVY_MCP_NAME_RE.test(String(a))));
     const tier = isHeavy ? 'heavy' : 'standard';
-    const estTokensPerStep = enabled ? (isHeavy ? HEAVY_MCP_EST_TOKENS : STANDARD_MCP_EST_TOKENS) : 0;
+
+    const cached = lookupCachedMcpSchema(serverName, pluginPrefixes, cacheRoots);
+    const estimateBasis = cached ? 'cached_schema' : 'name_heuristic';
+    const rawEagerTokens = cached
+      ? cached.eagerEstTokens
+      : (isHeavy ? HEAVY_MCP_EST_TOKENS : STANDARD_MCP_EST_TOKENS);
+    const rawLazyTokens = cached
+      ? cached.lazyEstTokens
+      : (isHeavy ? HEAVY_MCP_LAZY_EST_TOKENS : STANDARD_MCP_LAZY_EST_TOKENS);
+
+    const eagerEstTokensPerStep = enabled ? rawEagerTokens : 0;
+    const lazyEstTokensPerStep = enabled ? rawLazyTokens : 0;
 
     outList.push({
       name: serverName,
+      pluginName,
+      cacheDirName: cached ? cached.cacheDirName : null,
       scope,
       source: displaySource,
       transport,
       enabled,
       tier,
-      estTokensPerStep
+      cachedToolCount: cached ? cached.toolCount : null,
+      cachedSchemaBytes: cached ? cached.schemaBytes : null,
+      estimateBasis,
+      lazyEstTokensPerStep,
+      eagerEstTokensPerStep,
+      estTokensPerStep: eagerEstTokensPerStep
     });
   }
 }
@@ -342,6 +499,7 @@ function collectAgentFilesInDir(agentsDir) {
 
 function auditMcpAndTools(rootDir, options = {}) {
   const homeDir = options.homeDir ? path.resolve(options.homeDir) : os.homedir();
+  const mcpCacheRoots = resolveMcpCacheRoots(homeDir, options);
   const mcpServers = [];
 
   // 1. Global ~/.gemini/config/mcp_config.json
@@ -350,7 +508,8 @@ function auditMcpAndTools(rootDir, options = {}) {
     globalMcpPath,
     'global',
     '~/.gemini/config/mcp_config.json',
-    mcpServers
+    mcpServers,
+    { cacheRoots: mcpCacheRoots }
   );
 
   // 2. Global enabled plugins ~/.gemini/config/plugins/*/mcp_config.json & agents/
@@ -376,11 +535,24 @@ function auditMcpAndTools(rootDir, options = {}) {
         : !(manifest && manifest.disabled === true);
       if (!isEnabled) continue;
 
+      const pluginPrefixes = [];
+      if (manifest && typeof manifest.name === 'string' && manifest.name.trim()) {
+        pluginPrefixes.push(manifest.name.trim());
+      }
+      if (!pluginPrefixes.includes(entry.name)) {
+        pluginPrefixes.push(entry.name);
+      }
+
       collectMcpServersFromFile(
         path.join(pDir, 'mcp_config.json'),
         'plugin',
         `~/.gemini/config/plugins/${entry.name}/mcp_config.json`,
-        mcpServers
+        mcpServers,
+        {
+          pluginName: entry.name,
+          pluginPrefixes,
+          cacheRoots: mcpCacheRoots,
+        }
       );
 
       const pAgentsDir = path.join(pDir, 'agents');
@@ -451,26 +623,68 @@ function auditMcpAndTools(rootDir, options = {}) {
           : !(manifest && manifest.disabled === true);
         if (!isEnabled) continue;
 
+        const wsPluginPrefixes = [];
+        if (manifest && typeof manifest.name === 'string' && manifest.name.trim()) {
+          wsPluginPrefixes.push(manifest.name.trim());
+        }
+        if (!wsPluginPrefixes.includes(pEntry.name)) {
+          wsPluginPrefixes.push(pEntry.name);
+        }
+
         workspaceMcpCandidates.push({
           p: path.join(pRoot, 'mcp_config.json'),
           label: `${cfgName}/plugins/${pEntry.name}/mcp_config.json`,
+          pluginName: pEntry.name,
+          pluginPrefixes: wsPluginPrefixes,
         });
         agentDirs.push(path.join(pRoot, 'agents'));
       }
     }
   }
-  if (fs.existsSync(path.join(rootDir, 'plugin.json'))) {
-    workspaceMcpCandidates.push({ p: path.join(rootDir, 'mcp_config.json'), label: 'mcp_config.json' });
+  const rootPluginManifestPath = path.join(rootDir, 'plugin.json');
+  if (fs.existsSync(rootPluginManifestPath)) {
+    const rootManifest = readJsonSafe(rootPluginManifestPath);
+    const rootPluginName =
+      rootManifest && typeof rootManifest.name === 'string' && rootManifest.name.trim()
+        ? rootManifest.name.trim()
+        : null;
+    workspaceMcpCandidates.push({
+      p: path.join(rootDir, 'mcp_config.json'),
+      label: 'mcp_config.json',
+      pluginName: rootPluginName,
+      pluginPrefixes: rootPluginName ? [rootPluginName] : [],
+    });
     agentDirs.push(path.join(rootDir, 'agents'));
   }
   for (const item of workspaceMcpCandidates) {
-    collectMcpServersFromFile(item.p, 'workspace', item.label, mcpServers);
+    collectMcpServersFromFile(item.p, 'workspace', item.label, mcpServers, {
+      pluginName: item.pluginName || null,
+      pluginPrefixes: item.pluginPrefixes || [],
+      cacheRoots: mcpCacheRoots,
+    });
   }
 
   const enabledMcpServers = mcpServers.filter(s => s.enabled);
-  const activeMcpEstTokensPerStep = enabledMcpServers.reduce((sum, s) => sum + s.estTokensPerStep, 0);
-  const defaultToolAndMcpPerStep = DEFAULT_BUILTIN_TOOLS_EST_TOKENS + activeMcpEstTokensPerStep;
+  const cachedMcpCount = enabledMcpServers.filter(s => s.estimateBasis === 'cached_schema').length;
+  const activeMcpEagerEstTokensPerStep = enabledMcpServers.reduce(
+    (sum, s) => sum + s.eagerEstTokensPerStep,
+    0
+  );
+  const activeMcpEstTokensPerStep = activeMcpEagerEstTokensPerStep;
+  const activeMcpLazyIndexTokensPerStep = enabledMcpServers.reduce(
+    (sum, s) => sum + s.lazyEstTokensPerStep,
+    0
+  );
+  const lazySharedOverheadEstTokensPerStep =
+    enabledMcpServers.length > 0 ? MCP_LAZY_SHARED_OVERHEAD_EST_TOKENS : 0;
+  const activeMcpLazyEstTokensPerStep =
+    activeMcpLazyIndexTokensPerStep + lazySharedOverheadEstTokensPerStep;
+
+  const defaultToolAndMcpPerStep = DEFAULT_BUILTIN_TOOLS_EST_TOKENS + activeMcpEagerEstTokensPerStep;
+  const defaultSessionLazyEstTokensPerStep =
+    DEFAULT_BUILTIN_TOOLS_EST_TOKENS + activeMcpLazyEstTokensPerStep;
   const est30StepSnowballTokens = defaultToolAndMcpPerStep * 30;
+  const est30StepLazySnowballTokens = defaultSessionLazyEstTokensPerStep * 30;
 
   // 4. Scan project agent definitions (.agents/.agent/_agents/_agent/agents/ and workspace plugin agents/)
 
@@ -589,8 +803,11 @@ function auditMcpAndTools(rootDir, options = {}) {
       .slice(0, 2)
       .map(s => `agy mcp disable ${s.name}`)
       .join('` / `');
+    const cacheCoverageNote = cachedMcpCount > 0
+      ? `（其中 ${cachedMcpCount}/${enabledMcpServers.length} 个已按本机缓存 schema 字节数实算）`
+      : '';
     suggestions.push(
-      `检测到 ${enabledMcpServers.length} 个已启用 MCP Server（按全量 Eager Schema 上界估算每步额外注入约 ${activeMcpEstTokensPerStep.toLocaleString('en-US')} Token，30 步滚雪球约 ${(activeMcpEstTokensPerStep * 30).toLocaleString('en-US')} Token）。推荐坚持使用默认 Agent（1 倍原价），针对当前任务用不上的 MCP 直接运行 \`${sampleDisableCmd}\`（或 \`agy mcp disable <serverName>\`）临时关闭，并将常用指令写入 \`AGENTS.md\` / \`GEMINI.md\` 或 \`skills/\`；切勿在 Antigravity CLI >= ${CUSTOM_AGENT_4X_THRESHOLD_VERSION} 为省 MCP 改用自定义 Agent（4x 扣额，详见 ${CUSTOM_AGENT_4X_ISSUE_URL}）。`
+      `检测到 ${enabledMcpServers.length} 个已启用 MCP Server${cacheCoverageNote}：按默认 Lazy 列表挂载每步约 ${activeMcpLazyEstTokensPerStep.toLocaleString('en-US')} Token（列表 ${activeMcpLazyIndexTokensPerStep.toLocaleString('en-US')} + 一次性桥接共享 ${lazySharedOverheadEstTokensPerStep}，30 步约 ${(activeMcpLazyEstTokensPerStep * 30).toLocaleString('en-US')} Token）；若全部切入 Eager 模式，全量 Schema 上界每步约 ${activeMcpEagerEstTokensPerStep.toLocaleString('en-US')} Token（30 步约 ${(activeMcpEagerEstTokensPerStep * 30).toLocaleString('en-US')} Token）。推荐坚持使用默认 Agent（1 倍原价），针对当前任务用不上的 MCP 直接运行 \`${sampleDisableCmd}\`（或 \`agy mcp disable <serverName>\`）临时关闭，并将常用指令写入 \`AGENTS.md\` / \`GEMINI.md\` 或 \`skills/\`；切勿在 Antigravity CLI >= ${CUSTOM_AGENT_4X_THRESHOLD_VERSION} 为省 MCP 改用自定义 Agent（4x 扣额，详见 ${CUSTOM_AGENT_4X_ISSUE_URL}）。`
     );
   } else if (!customAgentBillingRisk.hasRisk) {
     suggestions.push(
@@ -602,8 +819,15 @@ function auditMcpAndTools(rootDir, options = {}) {
     builtinDefaultToolsEstTokensPerStep: DEFAULT_BUILTIN_TOOLS_EST_TOKENS,
     totalMcpCount: mcpServers.length,
     enabledMcpCount: enabledMcpServers.length,
+    cachedMcpCount,
+    activeMcpLazyIndexTokensPerStep,
+    lazySharedOverheadEstTokensPerStep,
+    activeMcpLazyEstTokensPerStep,
+    activeMcpEagerEstTokensPerStep,
     activeMcpEstTokensPerStep,
+    defaultSessionLazyEstTokensPerStep,
     defaultSessionEstTokensPerStep: defaultToolAndMcpPerStep,
+    est30StepLazySnowballTokens,
     est30StepSnowballTokens,
     mcpServers,
     agents,
@@ -759,6 +983,7 @@ function auditProject(dirPath, options = {}) {
       },
       progressiveDisclosure: sum(skillFiles),
       enabledMcpCount: mcpAndToolTax.enabledMcpCount,
+      defaultToolAndMcpLazyPerStepTokens: mcpAndToolTax.defaultSessionLazyEstTokensPerStep,
       defaultToolAndMcpPerStepTokens: mcpAndToolTax.defaultSessionEstTokensPerStep,
       agentRoleCount: mcpAndToolTax.agents.length,
       customAgentRiskSeverity: mcpAndToolTax.customAgentBillingRisk.severity,

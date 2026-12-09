@@ -1141,6 +1141,7 @@ function analyzeSession(idOrPrefixOrPath, options = {}) {
 module.exports = {
   analyzeSession,
   estimateTokens,
+  estimateLazyServerIndexTokens,
   COMPACTION_THRESHOLD_256K,
   COMPACTION_THRESHOLD_512K
 };
