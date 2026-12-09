@@ -1,6 +1,5 @@
 'use strict';
 
-const { spawnSync } = require('child_process');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -8,92 +7,6 @@ const { estimateTokens, estimateLazyServerIndexTokens } = require('./analyzer');
 const { isSafeSingleDirName } = require('./paths');
 
 const CONFIG_DIR_NAMES = ['.agents', '.agent', '_agents', '_agent'];
-const CUSTOM_AGENT_4X_THRESHOLD_VERSION = '1.5.17';
-const CUSTOM_AGENT_4X_ISSUE_URL = 'https://github.com/google-antigravity/antigravity-cli/issues/1890';
-
-function parseSemver(input) {
-  if (typeof input !== 'string') return null;
-  const trimmed = input.trim();
-  const m = trimmed.match(/^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$/);
-  if (!m) return null;
-  return {
-    major: Number(m[1]),
-    minor: Number(m[2]),
-    patch: Number(m[3]),
-    prerelease: m[4] ? m[4].split('.') : null
-  };
-}
-
-function compareSemver(a, b) {
-  const pa = parseSemver(a);
-  const pb = parseSemver(b);
-  if (!pa || !pb) return null;
-  if (pa.major !== pb.major) return pa.major > pb.major ? 1 : -1;
-  if (pa.minor !== pb.minor) return pa.minor > pb.minor ? 1 : -1;
-  if (pa.patch !== pb.patch) return pa.patch > pb.patch ? 1 : -1;
-
-  if (!pa.prerelease && !pb.prerelease) return 0;
-  if (!pa.prerelease) return 1;
-  if (!pb.prerelease) return -1;
-
-  const len = Math.max(pa.prerelease.length, pb.prerelease.length);
-  for (let i = 0; i < len; i++) {
-    if (i >= pa.prerelease.length) return -1;
-    if (i >= pb.prerelease.length) return 1;
-    const idA = pa.prerelease[i];
-    const idB = pb.prerelease[i];
-    if (idA === idB) continue;
-    const numA = /^\d+$/.test(idA);
-    const numB = /^\d+$/.test(idB);
-    if (numA && numB) return Number(idA) > Number(idB) ? 1 : -1;
-    if (numA !== numB) return numA ? -1 : 1;
-    return idA > idB ? 1 : -1;
-  }
-  return 0;
-}
-
-function extractSemverFromText(text) {
-  if (typeof text !== 'string') return null;
-  const m = text.match(/(\d+\.\d+\.\d+)/);
-  return m ? m[1] : null;
-}
-
-function detectAgyCliVersion(options = {}) {
-  if (options && Object.prototype.hasOwnProperty.call(options, 'agyVersion') && options.agyVersion !== undefined) {
-    if (options.agyVersion === null) return null;
-    return extractSemverFromText(String(options.agyVersion));
-  }
-
-  const tryExec = (cmd, args, extraOpts) => {
-    try {
-      const opts = {
-        encoding: 'utf8',
-        timeout: 2000,
-        windowsHide: true,
-        ...extraOpts
-      };
-      const res = Array.isArray(args)
-        ? spawnSync(cmd, args, opts)
-        : spawnSync(cmd, opts);
-      if (!res || res.error) return { version: null, hadError: true };
-      const combined = `${res.stdout || ''}\n${res.stderr || ''}`;
-      return { version: extractSemverFromText(combined), hadError: false };
-    } catch (_) {
-      return { version: null, hadError: true };
-    }
-  };
-
-  const direct = tryExec('agy', ['--version']);
-  if (direct.version) return direct.version;
-
-  // 陷阱: Windows 下 .cmd 封装的无 shell spawnSync 会报 ENOENT/EINVAL；改用单串命令 + shell 避免 Node 22 DEP0190
-  if (process.platform === 'win32' && direct.hadError) {
-    const viaShell = tryExec('agy --version', null, { shell: true });
-    if (viaShell.version) return viaShell.version;
-  }
-
-  return null;
-}
 
 function parseFrontmatterTrigger(content) {
   const match = content.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/);
@@ -519,6 +432,13 @@ function auditMcpAndTools(rootDir, options = {}) {
     : {};
   const pluginAgents = [];
   const pluginsDir = path.join(homeDir, '.gemini', 'config', 'plugins');
+  let hasLegacyPluginDir = false;
+  try {
+    const legacyStat = fs.lstatSync(path.join(pluginsDir, 'agy-tokless'));
+    hasLegacyPluginDir = legacyStat.isDirectory() || legacyStat.isSymbolicLink();
+  } catch (_) {
+    hasLegacyPluginDir = false;
+  }
   if (fs.existsSync(pluginsDir) && fs.statSync(pluginsDir).isDirectory()) {
     for (const entry of fs.readdirSync(pluginsDir, { withFileTypes: true })) {
       if (!entry.isDirectory() && !entry.isSymbolicLink()) continue;
@@ -728,73 +648,11 @@ function auditMcpAndTools(rootDir, options = {}) {
     }
   }
 
-  const agyVersion = detectAgyCliVersion(options);
-  const versionCmp = agyVersion ? compareSemver(agyVersion, CUSTOM_AGENT_4X_THRESHOLD_VERSION) : null;
-  const isAffectedVersion = versionCmp === null ? null : versionCmp >= 0;
-  const projectAgents = agents.map(a => ({
-    name: a.name,
-    relPath: a.relativePath,
-    scope: 'project',
-    inheritMcp: a.inheritMcp
-  }));
-  const totalDetected = projectAgents.length + globalAgents.length + pluginAgents.length;
-  const hasRisk = totalDetected > 0 && isAffectedVersion !== false;
-  let severity = 'none';
-  if (hasRisk) {
-    severity = 'high';
-  } else if (
-    (totalDetected === 0 && isAffectedVersion === true) ||
-    (totalDetected > 0 && isAffectedVersion === false)
-  ) {
-    severity = 'info';
-  }
-
-  const customAgentBillingRisk = {
-    thresholdVersion: CUSTOM_AGENT_4X_THRESHOLD_VERSION,
-    issueUrl: CUSTOM_AGENT_4X_ISSUE_URL,
-    agyVersion,
-    isAffectedVersion,
-    projectAgents,
-    globalAgents,
-    pluginAgents,
-    totalDetected,
-    hasRisk,
-    severity
-  };
-
   const suggestions = [];
 
-  if (customAgentBillingRisk.hasRisk) {
-    const detectedLabels = [
-      ...projectAgents.map(a => `${a.name} (${a.relPath})`),
-      ...globalAgents.map(a => `${a.name} (${a.path})`),
-      ...pluginAgents.map(a => `${a.name} (插件 ${a.pluginName})`)
-    ];
-    const hasLegacyToklessPluginAgents = pluginAgents.some(
-      a => a.pluginName === 'agy-tokless' || a.pluginName === 'tokless'
-    );
-    const hasThirdPartyPluginAgents = pluginAgents.some(
-      a => a.pluginName !== 'agy-tokless' && a.pluginName !== 'tokless'
-    );
-    const versionPhrase = isAffectedVersion === true
-      ? `本机 Antigravity CLI v${agyVersion}（>= ${CUSTOM_AGENT_4X_THRESHOLD_VERSION}）`
-      : `Antigravity CLI >= ${CUSTOM_AGENT_4X_THRESHOLD_VERSION}（未探测到本机版本，按高危预警）`;
-    const fixParts = [];
-    if (hasLegacyToklessPluginAgents) {
-      fixParts.push('旧版插件残留 `agents/` 请重跑 `npx tokless@latest install` 自动清理');
-    }
-    if (projectAgents.length > 0) {
-      fixParts.push('项目自定义 Agent 建议将指令迁入 `AGENTS.md` / `GEMINI.md` 或 `skills/`，停止传 `--agent` 并改用默认 Agent（1 倍原价）');
-    }
-    if (globalAgents.length > 0) {
-      fixParts.push('全局自定义 Agent（`~/.gemini/config/agents/`）建议将指令迁入全局 `rules/` 或 `skills/`，停止传 `--agent` 并改用默认 Agent（1 倍原价）');
-    }
-    if (hasThirdPartyPluginAgents) {
-      fixParts.push('第三方插件自定义 Agent 请停用并改用默认 Agent（1 倍原价）');
-    }
-    fixParts.push('闲置 MCP 可用 `agy mcp disable <serverName>` 临时关闭');
+  if (hasLegacyPluginDir) {
     suggestions.push(
-      `[4x 扣额雷区告警] ${versionPhrase} 下使用自定义 Agent 会按 4 倍额度计费！共检出 ${totalDetected} 个自定义 Agent：[${detectedLabels.join(', ')}]。${fixParts.join('；')}。详见 ${CUSTOM_AGENT_4X_ISSUE_URL}`
+      '检测到旧版插件目录 `~/.gemini/config/plugins/agy-tokless`，建议重跑 `npx tokless@latest install` 自动清理并迁移至 `~/.gemini/config/plugins/tokless`。'
     );
   }
 
@@ -807,11 +665,11 @@ function auditMcpAndTools(rootDir, options = {}) {
       ? `（其中 ${cachedMcpCount}/${enabledMcpServers.length} 个已按本机缓存 schema 字节数实算）`
       : '';
     suggestions.push(
-      `检测到 ${enabledMcpServers.length} 个已启用 MCP Server${cacheCoverageNote}：按默认 Lazy 列表挂载每步约 ${activeMcpLazyEstTokensPerStep.toLocaleString('en-US')} Token（列表 ${activeMcpLazyIndexTokensPerStep.toLocaleString('en-US')} + 一次性桥接共享 ${lazySharedOverheadEstTokensPerStep}，30 步约 ${(activeMcpLazyEstTokensPerStep * 30).toLocaleString('en-US')} Token）；若全部切入 Eager 模式，全量 Schema 上界每步约 ${activeMcpEagerEstTokensPerStep.toLocaleString('en-US')} Token（30 步约 ${(activeMcpEagerEstTokensPerStep * 30).toLocaleString('en-US')} Token）。推荐坚持使用默认 Agent（1 倍原价），针对当前任务用不上的 MCP 直接运行 \`${sampleDisableCmd}\`（或 \`agy mcp disable <serverName>\`）临时关闭，并将常用指令写入 \`AGENTS.md\` / \`GEMINI.md\` 或 \`skills/\`；切勿在 Antigravity CLI >= ${CUSTOM_AGENT_4X_THRESHOLD_VERSION} 为省 MCP 改用自定义 Agent（4x 扣额，详见 ${CUSTOM_AGENT_4X_ISSUE_URL}）。`
+      `检测到 ${enabledMcpServers.length} 个已启用 MCP Server${cacheCoverageNote}：按默认 Lazy 列表挂载每步约 ${activeMcpLazyEstTokensPerStep.toLocaleString('en-US')} Token（列表 ${activeMcpLazyIndexTokensPerStep.toLocaleString('en-US')} + 一次性桥接共享 ${lazySharedOverheadEstTokensPerStep}，30 步约 ${(activeMcpLazyEstTokensPerStep * 30).toLocaleString('en-US')} Token）；若全部切入 Eager 模式，全量 Schema 上界每步约 ${activeMcpEagerEstTokensPerStep.toLocaleString('en-US')} Token（30 步约 ${(activeMcpEagerEstTokensPerStep * 30).toLocaleString('en-US')} Token）。针对当前任务用不上的 MCP，可运行 \`${sampleDisableCmd}\`（或 \`agy mcp disable <serverName>\`）临时关闭，并将常用指令写入 \`AGENTS.md\` / \`GEMINI.md\` 或 \`skills/\`。`
     );
-  } else if (!customAgentBillingRisk.hasRisk) {
+  } else {
     suggestions.push(
-      `当前未启用外部 MCP Server，继续坚持使用默认 Agent（1 倍原价），将项目规范写入 \`AGENTS.md\` / \`GEMINI.md\`、按需能力写入 \`skills/\` 即可；后续如需临时关掉某闲置 MCP，直接运行 \`agy mcp disable <serverName>\`。`
+      '当前未启用外部 MCP Server，可将项目规范写入 `AGENTS.md` / `GEMINI.md`、按需能力写入 `skills/`；后续如需临时关掉闲置 MCP，可运行 `agy mcp disable <serverName>`。'
     );
   }
 
@@ -831,7 +689,9 @@ function auditMcpAndTools(rootDir, options = {}) {
     est30StepSnowballTokens,
     mcpServers,
     agents,
-    customAgentBillingRisk,
+    globalAgents,
+    pluginAgents,
+    hasLegacyPluginDir,
     suggestions
   };
 }
@@ -985,9 +845,7 @@ function auditProject(dirPath, options = {}) {
       enabledMcpCount: mcpAndToolTax.enabledMcpCount,
       defaultToolAndMcpLazyPerStepTokens: mcpAndToolTax.defaultSessionLazyEstTokensPerStep,
       defaultToolAndMcpPerStepTokens: mcpAndToolTax.defaultSessionEstTokensPerStep,
-      agentRoleCount: mcpAndToolTax.agents.length,
-      customAgentRiskSeverity: mcpAndToolTax.customAgentBillingRisk.severity,
-      customAgentHasRisk: mcpAndToolTax.customAgentBillingRisk.hasRisk
+      agentRoleCount: mcpAndToolTax.agents.length
     },
     files,
     mcpAndToolTax
@@ -997,9 +855,5 @@ function auditProject(dirPath, options = {}) {
 module.exports = {
   auditProject,
   auditMcpAndTools,
-  parseAgentMarkdown,
-  compareSemver,
-  detectAgyCliVersion,
-  CUSTOM_AGENT_4X_THRESHOLD_VERSION,
-  CUSTOM_AGENT_4X_ISSUE_URL
+  parseAgentMarkdown
 };

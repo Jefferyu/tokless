@@ -15,7 +15,7 @@ const {
 const PLUGIN_NAME = 'tokless';
 const LEGACY_PLUGIN_NAME = 'agy-tokless';
 const ROOT_FILES = ['plugin.json', 'hooks.json', 'package.json', 'index.js', 'README.md', 'LICENSE'];
-// 陷阱: 不挂载 agents/，避免触发 Antigravity CLI >= 1.5.17 自定义 Agent 4 倍扣额计费 (#1890)
+// 默认不挂载 agents/，保持插件轻量无侵入，自定义角色按需自配
 const LINK_DIRS = ['rules', 'skills', 'scripts', 'tools', 'lib'];
 
 function pathExistsOrSymlink(targetPath) {
@@ -140,11 +140,11 @@ function install(options = {}) {
     }
     if (cleanedStaleAgents) {
       console.log(
-        '   自定义角色 : 已自动清理旧版内置 agents/ 目录（避开 Antigravity CLI >= 1.5.17 自定义 Agent 4 倍扣额坑，详见 #1890）；建议坚持使用默认 Agent + agy mcp disable <name> 关闲置 MCP'
+        '   自定义角色 : 已自动清理旧版内置 agents/ 目录（保持轻量无侵入，按需自配）'
       );
     } else {
       console.log(
-        '   自定义角色 : 默认不挂载 agents/（防 Antigravity >= 1.5.17 自定义 Agent 4x 扣额）'
+        '   自定义角色 : 默认不挂载 agents/（保持轻量无侵入，按需自配）'
       );
     }
     if (process.platform === 'win32') {

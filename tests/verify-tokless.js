@@ -734,10 +734,12 @@ function testUnifiedCliAndCrossAgentTargets(tmpDir) {
   assert(!fs.existsSync(agyHooksPath), 'Re-running default install must remove stale Antigravity hooks.json');
   assert(!fs.existsSync(staleCliAgentsDir), 'Re-running default install must purge stale Antigravity agents/');
   assert(
-    reinstallOut.includes('已自动清理旧版内置 agents/') &&
-      reinstallOut.includes('#1890') &&
-      reinstallOut.includes('agy mcp disable'),
-    'Reinstall log must report stale agents/ cleanup and #1890 mitigation'
+    reinstallOut.includes('已自动清理旧版内置 agents/'),
+    'Reinstall log must report stale agents/ cleanup'
+  );
+  assert(
+    !reinstallOut.includes('#1890') && !reinstallOut.includes('4x') && !reinstallOut.includes('4 倍'),
+    'Reinstall log must not contain obsolete 4x billing warnings'
   );
   const autoCleanedSettings = JSON.parse(fs.readFileSync(claudeSettingsPath, 'utf8'));
   assert.strictEqual(autoCleanedSettings.hooks.PreToolUse.length, 1, 'Re-running default install must remove stale Claude Read hook');
